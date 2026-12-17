@@ -115,3 +115,69 @@ async fn gateway_permission_denial_preserves_checkpoint_and_admin_guidance() {
     assert!(result["message"].as_str().unwrap().contains("管理员"));
     assert!(result["message"].as_str().unwrap().contains("接口工作区"));
 }
+
+fn fixture_job() -> Job {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/platform-records/running.json"
+    ))
+    .unwrap();
+    serde_json::from_value(fixture["record"].clone()).unwrap()
+}
+
+#[tokio::test]
+async fn exhausted_budgets_preserve_the_checkpoint_before_any_request() {
+    let root = tempfile::tempdir().unwrap();
+    let rt = Runtime {
+        root: root.path().into(),
+        store: Box::new(FileStore::new(root.path())),
+        browser: Box::new(crate::login::SystemBrowser),
+        interactive: false,
+        aggregate_budget: std::time::Duration::from_secs(5),
+    };
+    for reason in ["PAGE_LIMIT", "RECORD_LIMIT", "BYTE_LIMIT", "TIME_LIMIT"] {
+        let mut job = fixture_job();
+        let limits = &job.published.contract.limits;
+        match reason {
+            "PAGE_LIMIT" => job.progress.pages = limits.max_pages,
+            "RECORD_LIMIT" => job.progress.records = limits.max_records,
+            "BYTE_LIMIT" => job.progress.bytes = limits.max_bytes,
+            _ => job.progress.active_millis = u64::from(limits.max_seconds) * 1000,
+        }
+        let before = serde_json::to_value(&job.progress).unwrap();
+        run(&rt, &mut job, false).await.unwrap();
+        let saved = load(&rt, &job.id).await.unwrap();
+        assert!(saved.state == JobState::Incomplete);
+        assert_eq!(saved.reason.as_deref(), Some(reason));
+        assert_eq!(serde_json::to_value(saved.progress).unwrap(), before);
+    }
+}
+
+#[test]
+fn missing_page_and_repeated_cursor_cannot_advance_a_checkpoint() {
+    let mut job = fixture_job();
+    let c = &mut job.published.contract;
+    let p = &mut job.progress;
+    c.pagination.kind = PaginationKind::Page;
+    c.pagination.items_pointer = Some("/rows".into());
+    c.pagination.total_pointer = Some("/total".into());
+    p.records = 1;
+    p.next_page = 2;
+    assert!(paging::observe(c, r#"{"rows":[],"total":2}"#, p).is_err());
+    let complete = paging::observe(c, r#"{"rows":[0],"total":2}"#, p).unwrap();
+    assert!(complete.ended);
+    assert_eq!(complete.next_page, 3);
+    c.pagination.kind = PaginationKind::Cursor;
+    c.pagination.next_pointer = Some("/next".into());
+    p.next_cursor = Some("002".into());
+    p.cursor_digests = vec![executor::digest(b"001")];
+    for cursor in ["001", "002"] {
+        let body = serde_json::json!({"rows":[0],"next":cursor}).to_string();
+        assert_eq!(
+            paging::observe(c, &body, p).err().unwrap().code,
+            "PAGINATION_LOOP"
+        );
+    }
+    let next = paging::observe(c, r#"{"rows":[0],"next":"003"}"#, p).unwrap();
+    assert_eq!(next.next_cursor.as_deref(), Some("003"));
+    assert_eq!(p.next_cursor.as_deref(), Some("002"));
+}

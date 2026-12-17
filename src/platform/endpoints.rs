@@ -65,7 +65,9 @@ pub(super) fn resolve(environment: &str, record_origin: Option<&str>) -> Result<
             .bytes()
             .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || b".-".contains(&byte))
     {
-        return Err(invalid());
+        return Err(invalid().with_hint(
+            "请用 --environment stg 指定测试环境，或用 --environment prod 指定正式环境。",
+        ));
     }
     if let Some(origin) = record_origin {
         transport::origin(origin)?;

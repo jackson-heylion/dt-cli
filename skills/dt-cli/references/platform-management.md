@@ -4,6 +4,12 @@
 
 需要管理登录时由Agent运行`manage login --profile <管理记录> --environment <prod或stg>`并保持进程，本人完成浏览器验证。未明确环境时默认prod；平台入口由应用固定，管理记录与业务记录分别保存。
 
+## 系统维护人
+
+使用 CLI 0.8.7 起提供的 `dt-cli manage workspace --profile <管理记录>` 查看当前环境可维护的系统。加 `--system <系统编码> --query <别名或路径>` 检索接口，按 `--page` 继续查找。使用旧版时先升级客户端。
+
+维护人可以在指定系统环境内维护草稿。保存前核对预览内容和修订号，由本人确认后使用本次预览的 `confirmationDigest`。维护权限不包含发布、授权和删除。结果未知时先回读，避免重复提交。
+
 ## 从定义到计划
 
 先调用 `manage capabilities`、`systems`、`drafts`；列表按返回页码继续，不能把第一页当作全部接口。已有系统复用完整配置与当前摘要。已有接口核对草稿修订、已发布版本、来源冲突和已有内部授权，保存原状态。
@@ -55,7 +61,9 @@ dt-cli manage inspect --profile <management-profile> --id <planId>
 
 计划 `NOT_READY` 时根据 `issues` 补齐明确读写分类、成功规则、Schema、视角、数据范围、分页和限额。单个 selection 的 `overrides={adjusted:<完整定义>,fields:[<字段枚举>]}` 只覆盖本次确认字段。
 
-接口业务说明同时记录：精确/包含/语义匹配方式，状态与日期组合，空值/省略含义，字段是否成对生效，枚举的业务意义，上游结果ID到下游输入的关系，默认排序及不能支持的排序。类型、必填、枚举、范围和已明确的联动尽量由契约校验；用最窄正常/反例核对实际筛选，不把“请求成功”当作条件生效。修正示例文字时同时核对数值约束，避免“最多5条”文字与已发布100条上限矛盾。
+所有系统新登记接口时，在开放平台的发布契约中递归移除请求体、路径参数、查询参数、请求头、表单参数、响应和 SSE 事件 Schema 中的 `enum` 约束。保留来源 OpenAPI 原文，把契约调整写入 `overrides.adjusted`，并在提交计划前检查生效契约。参数的 `schema` 和 SSE 的 `eventSchema` 若为 JSON 字符串，先解析再检查。保留字段类型、必填项、独立的业务成功判定和 SSE 终态事件名，业务系统继续校验自身允许的取值。
+
+接口业务说明同时记录：精确/包含/语义匹配方式，状态与日期组合，空值/省略含义，字段是否成对生效，业务允许的取值及含义，上游结果ID到下游输入的关系，默认排序及不能支持的排序。类型、必填、范围和已明确的联动尽量由契约校验；用最窄正常/反例核对实际筛选，不把“请求成功”当作条件生效。修正示例文字时同时核对数值约束，避免“最多5条”文字与已发布100条上限矛盾。
 
 分页枚举为 `PAGINATION_KIND`、`PAGINATION_PLACEMENT`、`PAGINATION_PAGE_PARAMETER`、`PAGINATION_SIZE_PARAMETER`、`PAGINATION_ITEMS_POINTER`、`PAGINATION_TOTAL_POINTER`、`PAGINATION_NEXT_POINTER`、`PAGINATION_FIRST_PAGE`、`PAGINATION_PAGE_SIZE`；没有 `PAGINATION` 聚合枚举。正文分页参数使用 `/pageNum` 等 JSON Pointer。
 

@@ -44,6 +44,10 @@ fn native(name: &str) -> Command {
 }
 
 pub(crate) fn command() -> Command {
+    build(false)
+}
+
+pub(crate) fn build(help: bool) -> Command {
     let mut command = normalize(
         platform::platform()
             .arg(switch("help").short('h').global(true))
@@ -74,6 +78,8 @@ pub(crate) fn command() -> Command {
                     .arg(switch("fix").requires("workbuddy")),
             ),
     );
+    // 必须在 build 前传给嵌套命令；否则缺少必填参数的 --help 会退回父级。
+    command = command.ignore_errors(help);
     command.build();
     command
 }

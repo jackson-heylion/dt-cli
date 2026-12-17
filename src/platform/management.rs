@@ -3,6 +3,7 @@ mod http;
 pub(crate) mod model;
 mod plans;
 mod query_model;
+mod workspace;
 
 use super::{
     endpoints, login_flow, model::SessionPurpose, read_profile_for, serialize, session, transport,
@@ -48,6 +49,9 @@ pub(super) async fn execute(
     match action {
         "check" => serialize(session::me(rt, &stored).await?),
         "logout" => serialize(session::logout(rt, &name, &stored).await?),
+        "workspace" | "settings-show" | "settings-update" | "draft-export" | "draft-put" => {
+            workspace::execute(rt, &stored, &name, options).await
+        }
         "plan" => serialize(plans::plan(rt, &stored, &options.manifest).await?),
         "inspect" => serialize(
             plans::inspect(rt, &stored, options.id.as_deref().ok_or_else(invalid)?).await?,
@@ -67,25 +71,28 @@ pub(super) async fn execute(
             .await?,
         ),
         "capabilities" | "systems" | "drafts" | "versions" | "grants" | "audit" => {
-            let credential = session::access(rt, &stored).await?;
             let mut url =
                 url::Url::parse(&format!("{}/platform/management/{action}", stored.origin))
                     .map_err(|_| invalid())?;
             let id = options.id.as_deref();
             if let Some(id) = id {
-                if id.len() > 128
-                    || !id
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b"_:-".contains(&b))
-                {
-                    return Err(invalid());
-                }
-                let path = if action == "audit" {
-                    format!("/platform/management/plans/{id}/audit")
-                } else if action == "versions" || action == "grants" {
-                    format!("/platform/management/drafts/{id}/{action}")
-                } else {
-                    format!("/platform/management/{action}/{id}")
+                let path = match action {
+                    "systems" => {
+                        let system = workspace::system_id(id, &stored.environment)?;
+                        format!("/platform/management/systems/{system}")
+                    }
+                    "drafts" | "versions" | "grants" => {
+                        workspace::draft_id(id, &stored.environment)?;
+                        if action == "drafts" {
+                            format!("/platform/management/drafts/{id}")
+                        } else {
+                            format!("/platform/management/drafts/{id}/{action}")
+                        }
+                    }
+                    "audit" if super::handle(id) => {
+                        format!("/platform/management/plans/{id}/audit")
+                    }
+                    _ => return Err(invalid()),
                 };
                 url.set_path(&path);
             }
@@ -95,9 +102,12 @@ pub(super) async fn execute(
                     .append_pair("pageSize", "20");
             }
             if let Some(system) = options.system.as_deref() {
-                url.query_pairs_mut()
-                    .append_pair("systemEnvironmentId", system);
+                url.query_pairs_mut().append_pair(
+                    "systemEnvironmentId",
+                    &workspace::system_id(system, &stored.environment)?,
+                );
             }
+            let credential = session::access(rt, &stored).await?;
             let request = transport::client()?
                 .get(url)
                 .bearer_auth(&credential.access_token);
@@ -110,9 +120,27 @@ pub(super) async fn execute(
                     serialize(http::request::<model::Page<model::SystemView>>(request).await?)
                 }
                 "drafts" if id.is_some() => {
-                    serialize(http::request::<query_model::Draft>(request).await?)
+                    let draft = http::request::<query_model::Draft>(request).await?;
+                    workspace::check_draft(
+                        &draft,
+                        &stored.environment,
+                        options.system.as_deref(),
+                        id,
+                    )?;
+                    serialize(draft)
                 }
-                "drafts" => serialize(http::request::<query_model::DraftPage>(request).await?),
+                "drafts" => {
+                    let drafts = http::request::<query_model::DraftPage>(request).await?;
+                    for draft in &drafts.items {
+                        workspace::check_draft(
+                            draft,
+                            &stored.environment,
+                            options.system.as_deref(),
+                            None,
+                        )?;
+                    }
+                    serialize(drafts)
+                }
                 "versions" => serialize(
                     http::request::<model::Page<super::contract::Published>>(request).await?,
                 ),

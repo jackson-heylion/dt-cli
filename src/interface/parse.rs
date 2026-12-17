@@ -1,5 +1,5 @@
 use super::{flag, request::*, string};
-use crate::output::{Result, invalid};
+use crate::output::{Failure, Result, invalid};
 use clap::ArgMatches;
 fn owned(m: &ArgMatches, key: &str) -> Option<String> {
     string(m, key).map(str::to_owned)
@@ -13,19 +13,23 @@ fn number(m: &ArgMatches, key: &str, default: u32) -> Result<u32> {
         .unwrap_or(Ok(default))
 }
 fn page(m: &ArgMatches) -> Result<u32> {
-    let page = number(m, "page", 1)?;
-    if !(1..=100000).contains(&page) {
-        return Err(invalid());
-    }
-    Ok(page)
+    number(m, "page", 1)
+        .ok()
+        .filter(|v| (1..=100000).contains(v))
+        .ok_or_else(|| {
+            Failure::new("INVALID_ARGUMENT", 2, "--page 应为 1 到 100000 的整数。")
+                .with_hint("从 --page 1 开始查看，或省略 --page 使用第一页。")
+        })
 }
 fn target(m: &ArgMatches) -> Result<Target> {
     let version = string(m, "version")
-        .map(|v| v.parse::<u64>().map_err(|_| invalid()))
+        .map(|v| {
+            v.parse::<u64>().ok().filter(|v| *v > 0).ok_or_else(|| {
+                Failure::new("INVALID_ARGUMENT", 2, "--version 需要正整数接口版本号。")
+                    .with_hint("请核对所选接口的发布版本。查看客户端版本请用 dt-cli version。")
+            })
+        })
         .transpose()?;
-    if version == Some(0) {
-        return Err(invalid());
-    }
     Ok(Target {
         operation: text(m, "operation"),
         alias: text(m, "alias"),
@@ -99,10 +103,13 @@ pub(super) fn platform(m: &ArgMatches) -> Result<Platform> {
             object: owned(m, "object"),
         }),
         "search" => {
-            let size = number(m, "page-size", 20)?;
-            if !(1..=100).contains(&size) {
-                return Err(invalid());
-            }
+            let size = number(m, "page-size", 20)
+                .ok()
+                .filter(|v| (1..=100).contains(v))
+                .ok_or_else(|| {
+                    Failure::new("INVALID_ARGUMENT", 2, "--page-size 应为 1 到 100 的整数。")
+                        .with_hint("省略 --page-size 时每页显示 20 条。")
+                })?;
             Action::Search(Search {
                 system: text(m, "system"),
                 name: text(m, "name"),
@@ -153,11 +160,23 @@ pub(super) fn platform(m: &ArgMatches) -> Result<Platform> {
         }
         "manage" => {
             let (name, m) = m.subcommand().ok_or_else(invalid)?;
+            let (name, m) = match (name, m.subcommand()) {
+                ("drafts", Some(("export", args))) => ("draft-export", args),
+                ("drafts", Some(("put", args))) => ("draft-put", args),
+                ("settings", Some(("show", args))) => ("settings-show", args),
+                ("settings", Some(("update", args))) => ("settings-update", args),
+                _ => (name, m),
+            };
             let action = match name {
                 "login" => "login",
                 "check" => "check",
                 "logout" => "logout",
                 "capabilities" => "capabilities",
+                "workspace" => "workspace",
+                "settings-show" => "settings-show",
+                "settings-update" => "settings-update",
+                "draft-export" => "draft-export",
+                "draft-put" => "draft-put",
                 "systems" => "systems",
                 "drafts" => "drafts",
                 "versions" => "versions",
@@ -188,10 +207,19 @@ pub(super) fn platform(m: &ArgMatches) -> Result<Platform> {
                 digest: text(m, "digest"),
                 request_id: owned(m, "request-id"),
                 retry: flag(m, "retry"),
+                query: owned(m, "query"),
+                output: owned(m, "output"),
+                input_file: owned(m, "input-file"),
+                timeout_millis: string(m, "timeout-ms")
+                    .map(str::parse)
+                    .transpose()
+                    .map_err(|_| Failure::new("INVALID_ARGUMENT", 2, "--timeout-ms 需要整数毫秒数。")
+                        .with_hint("请输入 100 到 120000 的整数，不加单位。例如 3 秒写作 --timeout-ms 3000。"))?,
+                confirmation: owned(m, "confirm"),
             };
             return Ok(Platform {
                 profile: None,
-                action: Action::Manage(request),
+                action: Action::Manage(Box::new(request)),
             });
         }
         _ => return Err(invalid()),

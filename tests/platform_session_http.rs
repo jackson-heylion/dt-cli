@@ -79,7 +79,6 @@ fn platform_flow_child() {
             for case in cases {
                 let (called, status, _) = run([
                     "dt-cli",
-                    "platform",
                     "call",
                     "--profile",
                     "fixture",
@@ -134,10 +133,19 @@ fn native_platform_help_and_unknown_input_keep_output_safe() {
         .output()
         .unwrap();
     assert!(help.status.success());
-    assert!(String::from_utf8_lossy(&help.stdout).contains("platform login"));
+    let docs: serde_json::Value = serde_json::from_slice(&help.stdout).unwrap();
+    let commands = docs["data"]["commands"].as_array().unwrap();
+    for name in ["dt-cli login", "dt-cli manage login"] {
+        assert!(commands.iter().any(|entry| entry["command"] == name));
+    }
+    assert!(commands.iter().all(|entry| {
+        !entry["command"]
+            .as_str()
+            .unwrap()
+            .starts_with("dt-cli platform ")
+    }));
     let invalid = std::process::Command::new(binary)
         .args([
-            "platform",
             "check",
             "--profile",
             "x",
@@ -146,7 +154,13 @@ fn native_platform_help_and_unknown_input_keep_output_safe() {
         ])
         .output()
         .unwrap();
-    assert!(!invalid.status.success());
+    assert_eq!(invalid.status.code(), Some(2));
+    let result: serde_json::Value = serde_json::from_slice(&invalid.stdout).unwrap();
+    assert_eq!(result["error"]["details"]["scope"], "dt-cli check");
+    assert_eq!(
+        result["error"]["details"]["argumentKind"],
+        "unknown_argument"
+    );
     assert!(!String::from_utf8_lossy(&invalid.stdout).contains("synthetic-sensitive-value"));
     assert!(!String::from_utf8_lossy(&invalid.stderr).contains("synthetic-sensitive-value"));
 }

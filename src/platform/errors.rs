@@ -22,12 +22,17 @@ fn code(value: Option<&str>) -> Option<String> {
                     | "PLATFORM_CAPACITY"
                     | "RATE_LIMIT_UNAVAILABLE"
                     | "RESPONSE_LIMIT"
+                    | "RESPONSE_SCHEMA_MISMATCH"
+                    | "RESPONSE_JSON_UNCONFIRMED"
+                    | "PROTECTED_CREDENTIAL_IN_RESPONSE"
                     | "EVENT_CURSOR_EXPIRED"
                     | "EVENT_REPLAY_UNAVAILABLE"
                     | "STREAM_MODE_MISMATCH"
                     | "DEPENDENCY_UNAVAILABLE"
                     | "UPSTREAM_UNAVAILABLE"
                     | "SOURCE_UNAVAILABLE"
+                    | "SOURCE_NOT_ALLOWED"
+                    | "SOURCE_TOO_LARGE"
                     | "PLAN_STORAGE_UNAVAILABLE"
                     | "PLAN_DIGEST_MISMATCH"
                     | "PLAN_EXPIRED"
@@ -39,6 +44,15 @@ fn code(value: Option<&str>) -> Option<String> {
                     | "EXECUTION_LEASE_CHANGED"
                     | "MANAGEMENT_SECRET_FORBIDDEN"
                     | "MANAGEMENT_INPUT_INVALID"
+                    | "SYSTEM_NOT_FOUND"
+                    | "DRAFT_NOT_FOUND"
+                    | "DRAFT_REVIEW_REQUIRED"
+                    | "SYSTEM_CONFIGURATION_CHANGED"
+                    | "SYSTEM_SETTINGS_REQUIRE_RELEASE"
+                    | "DRAFT_CHANGED"
+                    | "MAINTAINER_CHANGED"
+                    | "OPERATION_ID_TAKEN"
+                    | "DRAFT_DELETED"
                     | "SOURCE_SELECTION_AMBIGUOUS"
                     | "OPERATION_IDENTITY_AMBIGUOUS"
                     | "ALIAS_ALREADY_EXISTS"
@@ -85,6 +99,12 @@ pub(super) fn details(
                         | "CONTRACT"
                         | "DISPATCH"
                         | "MANAGEMENT"
+                        | "PLAN"
+                        | "APPLY"
+                        | "STATUS"
+                        | "QUERY"
+                        | "DRAFT_SAVE"
+                        | "SYSTEM_SETTINGS"
                         | "READ"
                         | "WRITE"
                 )
@@ -120,6 +140,21 @@ pub(super) fn gateway(
             )
         }
         Some("RATE_LIMIT_UNAVAILABLE") => ("RATE_LIMIT_UNAVAILABLE", 5, "平台限流服务暂不可用。"),
+        Some("RESPONSE_SCHEMA_MISMATCH") => (
+            "EXECUTION_CONTRACT_MISMATCH",
+            6,
+            "业务响应不符合固定版本的响应结构，网关未转交结果。",
+        ),
+        Some("RESPONSE_JSON_UNCONFIRMED") => (
+            "RESPONSE_JSON_UNCONFIRMED",
+            6,
+            "网关无法完整校验业务 JSON，未转交结果。",
+        ),
+        Some("PROTECTED_CREDENTIAL_IN_RESPONSE") => (
+            "PROTECTED_CREDENTIAL_IN_RESPONSE",
+            6,
+            "业务响应包含受保护的凭证，网关未转交结果。",
+        ),
         Some("RESPONSE_LIMIT") => ("RESPONSE_LIMIT", 6, "业务响应超过当前执行限额。"),
         Some("DEPENDENCY_UNAVAILABLE" | "UPSTREAM_UNAVAILABLE") => (
             "DEPENDENCY_UNAVAILABLE",
@@ -152,6 +187,16 @@ pub(super) fn gateway(
         },
     };
     let mut failure = Failure::new(category, exit, message);
+    if matches!(
+        remote_code,
+        Some(
+            "RESPONSE_SCHEMA_MISMATCH"
+                | "RESPONSE_JSON_UNCONFIRMED"
+                | "PROTECTED_CREDENTIAL_IN_RESPONSE"
+        )
+    ) {
+        failure.hint = "请提供 traceId 给接口负责人核对上游响应与已发布的契约。写操作先核对原业务结果，切勿直接重发。";
+    }
     let fields = details(status, remote_code, stage, trace_id);
     failure.trace_id = fields.trace_id.clone();
     failure.details = Some(Box::new(fields));
@@ -181,4 +226,33 @@ pub(super) fn read_retry(mut failure: Failure) -> Failure {
             })
     });
     failure
+}
+
+#[test]
+fn gateway_response_mismatch_keeps_the_reason_and_never_suggests_replay() {
+    let failure = read_retry(gateway(
+        502,
+        Some("RESPONSE_SCHEMA_MISMATCH"),
+        None,
+        Some("trace-502"),
+    ));
+    assert_eq!(failure.code, "EXECUTION_CONTRACT_MISMATCH");
+    assert_eq!(failure.exit, 6);
+    assert!(!failure.retryable);
+    assert!(!failure.not_dispatched);
+    let details = failure.details.unwrap();
+    assert_eq!(details.code.as_deref(), Some("RESPONSE_SCHEMA_MISMATCH"));
+    assert_eq!(details.trace_id.as_deref(), Some("trace-502"));
+    for reason in [
+        "RESPONSE_JSON_UNCONFIRMED",
+        "PROTECTED_CREDENTIAL_IN_RESPONSE",
+    ] {
+        let denied = read_retry(gateway(502, Some(reason), None, None));
+        assert_eq!(denied.code, reason);
+        assert!(!denied.retryable);
+        assert_eq!(denied.details.unwrap().code.as_deref(), Some(reason));
+    }
+    let unknown = gateway(502, Some("unrecognized-private-detail"), None, None);
+    assert_eq!(unknown.code, "GATEWAY_REQUEST_DENIED");
+    assert!(unknown.details.unwrap().code.is_none());
 }

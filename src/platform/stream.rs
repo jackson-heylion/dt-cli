@@ -267,6 +267,70 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn interrupted_stream_resumes_only_after_the_last_complete_event() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}/events", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            for (resume, body) in [
+                (false, "id: run:1\ndata: {}\n\nid: run:2\ndata: {"),
+                (true, "id: run:2\nevent: done\ndata: {}\n\n"),
+            ] {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut request = Vec::new();
+                while !request.ends_with(b"\r\n\r\n") {
+                    request.push(socket.read_u8().await.unwrap());
+                }
+                let text = String::from_utf8(request).unwrap().to_ascii_lowercase();
+                assert_eq!(text.contains("last-event-id: run:1"), resume);
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                );
+                socket.write_all(response.as_bytes()).await.unwrap();
+            }
+        });
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(5))
+            .build()
+            .unwrap();
+        let sse = Sse {
+            max_event_bytes: 256,
+            max_connection_seconds: 5,
+            event_schema: r#"{"type":"object"}"#.into(),
+            terminal_events: vec!["done".into()],
+        };
+        let schema = validator(&sse).unwrap();
+        let mut output = Vec::new();
+        let first = client.get(&address).send().await.unwrap();
+        let failure = consume(first, &sse, &schema, "fixture", &mut output)
+            .await
+            .unwrap_err();
+        assert_eq!(failure.code, "STREAM_INTERRUPTED");
+        let cursor = failure.partial_meta.unwrap().last_event_id.unwrap();
+        assert_eq!(cursor, "run:1");
+        let second = client
+            .get(&address)
+            .header("Last-Event-ID", cursor)
+            .send()
+            .await
+            .unwrap();
+        consume(second, &sse, &schema, "fixture", &mut output)
+            .await
+            .unwrap();
+        server.await.unwrap();
+        let events: Vec<serde_json::Value> = String::from_utf8(output)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0]["data"]["id"], "run:1");
+        assert_eq!(events[1]["data"]["id"], "run:2");
+    }
+
     #[test]
     fn rejects_unterminated_oversize_frames() {
         let mut decoder = Decoder::default();

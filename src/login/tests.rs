@@ -23,3 +23,33 @@ fn rejected_page_stays_script_free_and_without_actions() {
     assert!(!page.contains("class=\"actions\""));
     assert!(!page.contains("id=\"close-page\""));
 }
+
+#[test]
+fn callback_is_self_contained_and_leaves_final_status_to_the_cli() {
+    for accepted in [false, true] {
+        let script = if accepted {
+            include_str!("callback-close.js")
+        } else {
+            ""
+        };
+        let page = callback_page(accepted, script);
+        for external in [
+            " src=",
+            " href=",
+            "url(",
+            "@import",
+            "location.search",
+            "document.cookie",
+            "localStorage",
+            "fetch(",
+            "XMLHttpRequest",
+        ] {
+            assert!(!page.contains(external), "{external}");
+        }
+        assert!(!page.contains("登录成功"));
+        assert!(page.contains("name=\"referrer\" content=\"no-referrer\""));
+        assert!(page.contains("width=device-width"));
+        assert!(page.contains("@media (max-width: 600px)"));
+        assert_eq!(page.contains("history.replaceState"), accepted);
+    }
+}

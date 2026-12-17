@@ -35,6 +35,22 @@ fn command(
     }
 }
 pub(super) async fn attach(rt: &Runtime, request: &Platform, error: &mut Failure) {
+    let management = matches!(&request.action, Action::Manage(_))
+        || matches!(&request.action, Action::Context(input) if input.purpose == "management");
+    if management {
+        error.hint = match error.code {
+            "PLATFORM_CONTEXT_REQUIRED" => {
+                "尚未选定管理账号。请在管理命令中加 --profile <管理账号>，或用 dt-cli context use --purpose management --profile <管理账号> --environment <原环境> 设置。"
+            }
+            "PLATFORM_CONTEXT_CHANGED" | "PLATFORM_CONTEXT_ENVIRONMENT_MISMATCH" => {
+                "先用 dt-cli manage check --profile <原管理账号> 核对身份和环境，再用 dt-cli context use --purpose management --profile <原管理账号> --environment <原环境> 设置。"
+            }
+            "PROFILE_NOT_CONFIGURED" | "AUTH_REQUIRED" => {
+                "业务登录不能代替管理登录。请用 dt-cli manage login --profile <原管理账号> --environment <原环境>，测试选 stg，正式选 prod。"
+            }
+            _ => error.hint,
+        };
+    }
     if error
         .recovery
         .as_ref()
@@ -66,13 +82,14 @@ pub(super) async fn attach(rt: &Runtime, request: &Platform, error: &mut Failure
         }
     };
     if recovery.as_ref().is_none_or(|r| r.profile.is_none()) {
-        let purpose = if matches!(request.action, Action::Manage(_)) {
+        let purpose = if management {
             SessionPurpose::Management
         } else {
             SessionPurpose::Cli
         };
         let name = match &request.action {
             Action::Manage(input) => input.profile.as_deref(),
+            Action::Context(input) => input.profile.as_deref(),
             Action::Writes(input) | Action::Jobs(input) => input.profile.as_deref(),
             _ => request.profile.as_deref(),
         };
@@ -87,7 +104,9 @@ pub(super) async fn attach(rt: &Runtime, request: &Platform, error: &mut Failure
                 } else {
                     binding
                 });
-            } else if let Action::Login(input) = &request.action {
+            } else if let Action::Login(input) = &request.action
+                && super::endpoints::resolve(&input.environment, input.origin.as_deref()).is_ok()
+            {
                 recovery = Some(Recovery {
                     profile: Some(name),
                     environment: Some(input.environment.clone()),
@@ -98,12 +117,7 @@ pub(super) async fn attach(rt: &Runtime, request: &Platform, error: &mut Failure
         }
     }
     let mut recovery = recovery.unwrap_or_else(|| Recovery {
-        purpose: if matches!(request.action, Action::Manage(_)) {
-            "management"
-        } else {
-            "business"
-        }
-        .into(),
+        purpose: if management { "management" } else { "business" }.into(),
         ..Default::default()
     });
     if matches!(request.action, Action::Jobs(_)) && error.retryable {
@@ -126,6 +140,8 @@ pub(super) async fn attach(rt: &Runtime, request: &Platform, error: &mut Failure
     if let Action::Manage(input) = &request.action {
         if let Some(id) = &input.id
             && matches!(input.action, "inspect" | "apply" | "status" | "audit")
+            && super::handle(id)
+            && super::errors::trace(Some(id)).is_some()
         {
             recovery.plan_id.get_or_insert_with(|| id.clone());
         }
@@ -174,7 +190,11 @@ pub(super) async fn attach(rt: &Runtime, request: &Platform, error: &mut Failure
     if recovery.actions.is_empty() {
         recovery.actions.push(command(
             "inspect-command",
-            vec!["dt-cli".into(), "help".into()],
+            if management {
+                vec!["dt-cli".into(), "manage".into(), "--help".into()]
+            } else {
+                vec!["dt-cli".into(), "help".into()]
+            },
             "核对命令与失败范围，不自动重复业务写入。",
             false,
         ));

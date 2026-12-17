@@ -5,12 +5,14 @@ use crate::{
 };
 use clap::{ArgMatches, Command};
 use serde_json::Value;
+mod diagnostics;
 mod parse;
 pub(crate) mod request;
 
 #[cfg(test)]
 mod tests;
 mod tree;
+#[cfg(test)]
 use tree::command;
 fn help(root: &Command, parsed: &ArgMatches) -> Result<Value> {
     let mut scope = "dt-cli".to_owned();
@@ -57,40 +59,12 @@ pub(crate) async fn execute(
     args: Vec<String>,
     stream_output: Option<&mut (dyn tokio::io::AsyncWrite + Unpin)>,
 ) -> (Option<Value>, u8, bool) {
-    let root = command();
     let wants_help = args.iter().any(|v| v == "--help" || v == "-h");
-    let diagnostic_args = args.clone();
-    let parsed = match root
-        .clone()
-        .ignore_errors(wants_help)
-        .try_get_matches_from(args)
-    {
+    let root = tree::build(wants_help);
+    let parsed = match root.clone().try_get_matches_from(&args) {
         Ok(v) => v,
         Err(error) => {
-            let mut failure = invalid();
-            let kind = match error.kind() {
-                clap::error::ErrorKind::MissingRequiredArgument => "missing_required_argument",
-                clap::error::ErrorKind::ArgumentConflict => "conflicting_arguments",
-                clap::error::ErrorKind::UnknownArgument => "unknown_argument",
-                clap::error::ErrorKind::InvalidSubcommand => "unknown_command",
-                clap::error::ErrorKind::InvalidValue => "invalid_value",
-                _ => "invalid_argument",
-            };
-            let parsed = root
-                .clone()
-                .ignore_errors(true)
-                .try_get_matches_from(diagnostic_args)
-                .ok();
-            failure.details = Some(Box::new(crate::output::Details {
-                argument_kind: Some(kind.into()),
-                scope: Some(
-                    parsed
-                        .as_ref()
-                        .map(scope)
-                        .unwrap_or_else(|| "dt-cli".into()),
-                ),
-                ..Default::default()
-            }));
+            let failure = diagnostics::rejected(error.kind(), &args);
             let (v, c) = output::envelope_result("cli", None, Err(failure));
             return (Some(v), c, false);
         }
@@ -103,6 +77,7 @@ pub(crate) async fn execute(
     if wants_help
         || parsed.subcommand_name().is_none()
         || parsed.subcommand_name() == Some("help")
+        || scope(&parsed) == "dt-cli manage settings"
         || ["context", "jobs", "writes", "manage", "skill"].contains(&leaf_id(&parsed))
             && parsed.subcommand().unwrap().1.subcommand().is_none()
     {

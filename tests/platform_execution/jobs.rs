@@ -141,11 +141,11 @@ pub async fn run(h: &Harness) {
     assert_eq!(limited["progress"]["pages"], 1);
     let uncommitted = h.ok(&["jobs", "results", "--id", &job_id(&limited), "--page", "2"]);
     assert_eq!(uncommitted["checkpointCommitted"], false);
-    for (operation, reason, records, pages) in [
-        ("fixture-budget-byte", "RECORD_OR_BYTE_LIMIT", 0, 0),
-        ("fixture-budget-time", "TIME_LIMIT", 100, 1),
+    for (operation, reason, records, pages, exit_code) in [
+        ("fixture-budget-byte", "RECORD_OR_BYTE_LIMIT", 0, 0, 6),
+        ("fixture-budget-time", "TIME_LIMIT", 100, 1, 0),
     ] {
-        let result = h.ok(&[
+        let (reply, status) = h.run(&[
             "jobs",
             "start",
             "--profile",
@@ -157,6 +157,12 @@ pub async fn run(h: &Harness) {
             "--input-file",
             input,
         ]);
+        assert_eq!(status, exit_code, "{operation}: {reply}");
+        assert_eq!(reply["ok"], exit_code == 0);
+        if exit_code != 0 {
+            assert_eq!(reply["error"]["code"], "RESPONSE_LIMIT");
+        }
+        let result = &reply["data"];
         assert_eq!(result["complete"], false);
         assert_eq!(result["reason"], reason, "{operation}");
         assert_eq!(result["state"], "incomplete", "{operation}");

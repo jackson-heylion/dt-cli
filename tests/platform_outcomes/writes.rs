@@ -10,7 +10,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 fn sha(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
-async fn request(socket: &mut tokio::net::TcpStream) -> (String, Value) {
+pub(super) async fn request(socket: &mut tokio::net::TcpStream) -> (String, Value) {
     let mut bytes = Vec::new();
     loop {
         let mut buffer = [0; 8192];

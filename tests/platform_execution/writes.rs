@@ -7,8 +7,8 @@ fn id(value: &Value) -> String {
 fn fingerprint(value: &Value) -> String {
     value["intent"]["fingerprint"].as_str().unwrap().to_owned()
 }
-fn prepare(h: &Harness, operation: &str, input: &str) -> Value {
-    h.ok(&[
+fn prepare_args<'a>(operation: &'a str, input: &'a str) -> [&'a str; 12] {
+    [
         "writes",
         "prepare",
         "--profile",
@@ -21,7 +21,12 @@ fn prepare(h: &Harness, operation: &str, input: &str) -> Value {
         input,
         "--instruction",
         "在隔离HTTP夹具中明确记录一笔测试写入",
-    ])
+    ]
+}
+fn prepare(h: &Harness, operation: &str, input: &str) -> Value {
+    let (reply, code) = h.run(&prepare_args(operation, input));
+    assert_eq!(code, 0, "{operation}: {reply}");
+    reply["data"].clone()
 }
 pub async fn run(h: &Harness) {
     let input = h.input("write-input.json", "JSON");
@@ -185,17 +190,33 @@ pub async fn run(h: &Harness) {
     ]);
     assert_ne!(denied, 0);
     assert_eq!(h.stats("status").await["unknownWrites"], 1);
-    let different_key = prepare(h, "fixture-unknown-write", unknown_input);
-    assert_eq!(different_key["intent"]["id"], observed["intent"]["id"]);
-    assert_eq!(different_key["stage"], "result_unknown");
-    h.ok(&[
+    // 平台按指纹返回旧意图，CLI 不得将它绑定给新的请求号。
+    let (rejected, code) = h.run(&prepare_args("fixture-unknown-write", unknown_input));
+    assert_eq!(code, 4, "{rejected}");
+    assert_eq!(rejected["error"]["code"], "WRITE_CONTEXT_MISMATCH");
+    assert_eq!(rejected["meta"]["businessDispatch"], false);
+    assert!(rejected["data"]["intent"].is_null());
+    let new_id = id(&rejected["data"]);
+    assert_ne!(new_id, unknown_id);
+    let (_, code) = h.run(&[
         "writes",
         "dispatch",
         "--profile",
         "fixture",
         "--id",
-        &id(&different_key),
+        &new_id,
     ]);
+    assert_ne!(code, 0);
+    let original = h.ok(&[
+        "writes",
+        "status",
+        "--profile",
+        "fixture",
+        "--id",
+        &unknown_id,
+    ]);
+    assert_eq!(original["intent"]["id"], observed["intent"]["id"]);
+    assert_eq!(original["intent"]["state"], "RESULT_UNKNOWN");
     assert_eq!(h.stats("status").await["unknownWrites"], 1);
     let listing = h.ok(&["writes", "list"]);
     assert_eq!(listing["total"], 3);

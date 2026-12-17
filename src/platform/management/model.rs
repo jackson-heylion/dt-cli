@@ -98,6 +98,13 @@ pub(crate) struct SystemConfiguration {
     /// 系统是否启用。
     pub enabled: bool,
 }
+#[derive(Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub(crate) enum Authority {
+    Admin,
+    Owner,
+    Maintainer,
+}
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SystemView {
@@ -113,6 +120,12 @@ pub(crate) struct SystemView {
     pub last_sync_error: Option<String>,
     /// 当前配置摘要。
     pub configuration_digest: String,
+    /// 对本系统、本环境的实际身份。旧管理协议不返回该字段。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authority: Option<Authority>,
+    /// 服务端已核验该系统没有历史发布；缺失不视作可编辑。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings_editable: Option<bool>,
 }
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -126,7 +139,7 @@ pub(crate) struct Grant {
     /// 本次许可或撤销。
     pub enabled: bool,
 }
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub(crate) enum Principal {
     User,

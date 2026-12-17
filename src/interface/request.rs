@@ -128,6 +128,16 @@ pub(crate) struct Management {
     pub request_id: Option<String>,
     /// 明确继续核对原执行租约。
     pub retry: bool,
+    /// 工作区检索词，仅在所选系统内查询。
+    pub query: Option<String>,
+    /// 草稿导出目标；不覆盖已有文件。
+    pub output: Option<String>,
+    /// 待核对或保存的完整草稿。
+    pub input_file: Option<String>,
+    /// 只修改超时，不接受任意路由配置。
+    pub timeout_millis: Option<u32>,
+    /// 本人核对的单次变更摘要；省略只预览。
+    pub confirmation: Option<String>,
 }
 #[derive(Clone)]
 pub(crate) enum Action {
@@ -148,7 +158,7 @@ pub(crate) enum Action {
     Jobs(Record),
     Writes(Record),
     Context(Context),
-    Manage(Management),
+    Manage(Box<Management>),
 }
 #[derive(Clone)]
 pub(crate) struct Platform {

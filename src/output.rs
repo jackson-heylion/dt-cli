@@ -57,8 +57,10 @@ impl Failure {
             },
             retryable: false,
             hint: match exit {
-                3 => "请执行 dt-cli login --profile <名称>，沿用原任务环境。",
-                2 => "使用 dt-cli help 查看命令，describe 查看固定契约。",
+                3 => {
+                    "请沿用原任务身份和环境，执行 dt-cli login --profile <名称> --environment <原环境>。"
+                }
+                2 => "在原命令名后加 --help 核对用法，或用 dt-cli help 查看全部命令。",
                 _ => "检查当前环境和平台会话；不要导入门户 token。",
             },
             recovery: None,
@@ -67,6 +69,10 @@ impl Failure {
             partial_data: None,
             partial_meta: None,
         }
+    }
+    pub(crate) fn with_hint(mut self, hint: &'static str) -> Self {
+        self.hint = hint;
+        self
     }
     /// A failed envelope may still carry a partial result; data and meta stay together.
     pub(crate) fn with_partial(mut self, data: PartialData, meta: PartialMeta) -> Self {
@@ -78,7 +84,7 @@ impl Failure {
 
 pub type Result<T> = std::result::Result<T, Failure>;
 pub fn invalid() -> Failure {
-    Failure::new("INVALID_ARGUMENT", 2, "参数不符合命令合同。")
+    Failure::new("INVALID_ARGUMENT", 2, "参数格式或组合不正确。")
 }
 pub fn storage() -> Failure {
     Failure::new(
@@ -119,6 +125,12 @@ pub fn render(v: &Value, table: bool) -> String {
     if !table {
         return serde_json::to_string(v).unwrap();
     }
+    if v["operationId"] == "platform.manage"
+        && v["ok"] == true
+        && let Some(rows) = workspace_table(&v["data"])
+    {
+        return rows;
+    }
     // Preserve the full result, including errors and diagnostic scope, in human-readable rows.
     fn rows(v: &Value, prefix: &str, out: &mut String) {
         if let Some(obj) = v.as_object() {
@@ -140,6 +152,79 @@ pub fn render(v: &Value, table: bool) -> String {
     let mut out = String::new();
     rows(v, "", &mut out);
     out
+}
+
+/// 工作区一行一个系统或接口，避免把整页草稿压成单行 JSON。动态文字仍经 JSON 转义。
+fn workspace_table(data: &Value) -> Option<String> {
+    use std::fmt::Write;
+    let items = data.get("items")?.as_array()?;
+    let mut rows = format!(
+        "环境 {}\t第 {} 页\t共 {} 项\n",
+        data["environment"], data["page"], data["total"]
+    );
+    let (header, columns): (&str, &[&str]) = match data["view"].as_str()? {
+        "SYSTEMS" => (
+            "系统\t名称\t维护身份\t已启用\t超时(ms)\t可快捷修改超时",
+            &[
+                "id",
+                "title",
+                "authority",
+                "enabled",
+                "timeoutMillis",
+                "settingsEditable",
+            ],
+        ),
+        "DRAFTS" => {
+            let system = &data["system"];
+            let a = &data["attention"];
+            writeln!(
+                rows,
+                "{} {}\t{}\t超时 {} ms\t可快捷修改超时 {}",
+                system["id"],
+                system["title"],
+                system["authority"],
+                system["timeoutMillis"],
+                system["settingsEditable"]
+            )
+            .ok()?;
+            writeln!(
+                rows,
+                "全系统：未发布 {}\t新增 {}\t待核对 {}\t来源缺失 {}",
+                a["unpublishedCount"], a["newCount"], a["conflictCount"], a["missingCount"]
+            )
+            .ok()?;
+            (
+                "草稿编号\t接口标识\t名称\t方法\t路径\t修订\t发布版本\t来源状态\t问题数",
+                &[
+                    "id",
+                    "operationId",
+                    "title",
+                    "method",
+                    "path",
+                    "revision",
+                    "publishedVersion",
+                    "changeState",
+                    "issues",
+                ],
+            )
+        }
+        _ => return None,
+    };
+    writeln!(rows, "{header}").ok()?;
+    for item in items {
+        writeln!(
+            rows,
+            "{}",
+            columns
+                .iter()
+                .map(|key| item[*key].to_string())
+                .collect::<Vec<_>>()
+                .join("\t")
+        )
+        .ok()?;
+    }
+    rows.push_str(data["hint"].as_str()?);
+    Some(rows)
 }
 
 #[cfg(test)]

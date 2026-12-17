@@ -50,22 +50,39 @@ class SkillReleaseTest(unittest.TestCase):
         with patch.object(RELEASE.subprocess, 'check_output', source_git):
             return RELEASE.assemble(output)
 
-    def test_business_skill_has_independent_channel_and_complete_resources(self):
+    def test_independent_channel_and_complete_resources(self):
         def source_git(argv, **kwargs):
             return b'' if 'status' in argv else 'a' * 40 + '\n'
+
         with tempfile.TemporaryDirectory() as folder:
-            output = pathlib.Path(folder) / 'tree'
-            with patch.object(RELEASE.subprocess, 'check_output', source_git):
-                channel = RELEASE.assemble(output, 'predict-accuracy-attribution')
+            root = pathlib.Path(folder)
+            output = root / 'tree'
+            name = 'sample-skill'
+            resources = {
+                'SKILL.md': f'---\nname: {name}\nmetadata:\n  version: "1.0.0"\n---\nSample\n',
+                'LICENSE': 'Fixture license',
+                'agents/openai.yaml': 'interface:\n  display_name: Sample\n',
+                'scripts/distribution.json': json.dumps({
+                    'skillVersion': '1.0.0', 'minimumCliVersion': '0.8.0', 'bootstrapSchema': 1}),
+                'scripts/requirements.json': '{}',
+                'scripts/helper.py': '# sample\n',
+                'assets/sample.json': '{}',
+                'templates/report.md': 'Sample report\n',
+            }
+            for relative, body in resources.items():
+                path = root / 'skills' / name / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(body, encoding='utf-8')
+            with patch.object(RELEASE, 'ROOT', root), patch.object(RELEASE.subprocess, 'check_output', source_git):
+                RELEASE.assemble(output, name)
             store = MemoryStore()
-            result = RELEASE.publish(output, store, skill_name='predict-accuracy-attribution')
+            result = RELEASE.publish(output, store, skill_name=name)
             self.assertTrue(result['published'])
             self.assertEqual(store.objects['channels/native-stable.json'], b'unchanged three-platform channel')
             self.assertNotIn('channels/skill-stable.json', store.objects)
-            self.assertEqual(store.uploads[-1][0], 'channels/skills/predict-accuracy-attribution-stable.json')
+            self.assertEqual(store.uploads[-1][0], f'channels/skills/{name}-stable.json')
             with zipfile.ZipFile(output / result['key']) as archive:
-                for resource in ['scripts/analyze.py', 'scripts/planning.py', 'scripts/rules.py', 'scripts/requirements.json', 'assets/five-fresh-mapping-v2.json', 'templates/report.md']:
-                    self.assertIn('predict-accuracy-attribution/' + resource, archive.namelist())
+                self.assertCountEqual(archive.namelist(), [f'{name}/{path}' for path in resources])
 
     def test_universal_release_switches_only_skill_channel_last(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -223,9 +240,20 @@ class SkillReleaseTest(unittest.TestCase):
 
 class PublicCacheRefreshTest(unittest.TestCase):
     MUTABLE_RULE = ('/dt-cli/channels;/dt-cli/skills/stable;'
-                    '/dt-cli/skills/dtsmart-shop-operation/stable;'
-                    '/dt-cli/skills/like-send/stable;/dt-cli/skills/order-config/stable;'
-                    '/dt-cli/skills/predict-accuracy-attribution/stable;/dt-cli/skills/purchase-price/stable')
+                    '/dt-cli/skills/sample-a/stable;/dt-cli/skills/sample-b/stable')
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = pathlib.Path(temporary.name)
+        for name in ('sample-b', 'dt-cli', 'sample-a'):
+            config = root / 'skills' / name / 'scripts/distribution.json'
+            config.parent.mkdir(parents=True)
+            config.write_text('{}')
+        # The published paths are derived from this test's inputs, not the developer's checkout.
+        override = patch('publish_qiniu.ROOT', root)
+        override.start()
+        self.addCleanup(override.stop)
 
     def store(self, upload_status=200, refresh_code=200):
         store = RELEASE.QiniuStore.__new__(RELEASE.QiniuStore)
@@ -337,8 +365,7 @@ class PublicCacheRefreshTest(unittest.TestCase):
         store, _ = self.store()
         previous = store.requests.get.return_value.json()['cache']['cacheControls']
         previous.insert(0, {'time': 0, 'timeunit': 0, 'type': 'path',
-                            'rule': ';'.join(self.MUTABLE_RULE.split(';')[i]
-                                             for i in (0, 1, 3, 4, 5, 6))})
+                            'rule': '/dt-cli/channels;/dt-cli/skills/stable;/dt-cli/skills/sample-b/stable'})
         store.configure_mutable_cache()
         rules = store.requests.put.call_args.kwargs['json']['cacheControls']
         self.assertEqual(rules[0]['rule'], self.MUTABLE_RULE)

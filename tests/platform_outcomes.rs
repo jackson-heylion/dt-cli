@@ -148,3 +148,6 @@ async fn management_failures_keep_bounded_diagnostics_and_original_purpose() {
 
 #[path = "platform_outcomes/jobs.rs"]
 mod jobs;
+
+#[path = "platform_outcomes/maintenance.rs"]
+mod maintenance;

@@ -46,7 +46,9 @@ pub(super) fn selected(
     purpose: SessionPurpose,
 ) -> Result<String> {
     if let Some(name) = name {
-        profile::validate_name(name)?;
+        profile::validate_name(name).map_err(|e| {
+            e.with_hint("请用 --profile 指定本地账号名，例如 work-stg。不要传入路径或凭证。")
+        })?;
         return Ok(name.to_owned());
     }
     let current: Current = private_store::read(&path(rt, purpose))?.ok_or_else(required)?;

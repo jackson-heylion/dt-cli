@@ -50,6 +50,43 @@ fn read(h: &Harness, operation: &str, path: &str) -> Value {
     serde_json::from_str(result["body"].as_str().unwrap()).unwrap()
 }
 
+fn answer_for<'a>(
+    messages: &'a [Value],
+    conversation: &str,
+    execution: &str,
+    question: &Value,
+) -> Option<&'a Value> {
+    if question.is_null() {
+        return None;
+    }
+    let mut matching = messages.iter().filter(|m| {
+        m["role"] == "ASSISTANT"
+            && m["conversationId"] == conversation
+            && m["agentExecutionId"] == execution
+            && &m["replyToMessageId"] == question
+    });
+    let answer = matching.next()?;
+    matching.next().is_none().then_some(answer)
+}
+
+#[test]
+fn persisted_answer_must_match_the_exact_round_once() {
+    let question = json!("q");
+    let answer = json!({"role":"ASSISTANT","conversationId":"c","agentExecutionId":"e","replyToMessageId":"q"});
+    for key in [
+        "conversationId",
+        "agentExecutionId",
+        "replyToMessageId",
+        "role",
+    ] {
+        let mut other = answer.clone();
+        other[key] = json!("other");
+        assert!(answer_for(&[other], "c", "e", &question).is_none());
+    }
+    assert!(answer_for(&[answer.clone(), answer.clone()], "c", "e", &question).is_none());
+    assert!(answer_for(&[answer], "c", "e", &question).is_some());
+}
+
 pub(super) async fn run(h: &Harness) {
     h.login_system("marketing", 'C', "1024", "marketing-agent-service")
         .await;
@@ -144,10 +181,9 @@ pub(super) async fn run(h: &Harness) {
             .count(),
         1
     );
-    let answer = messages
-        .iter()
-        .find(|message| message["role"] == "ASSISTANT" && message["agentExecutionId"] == id)
-        .unwrap();
+    let user = messages.iter().find(|m| m["role"] == "USER").unwrap();
+    let answer = answer_for(messages, conversation, id, &user["id"]).unwrap();
+    assert_eq!(answer["content"], final_event["payload"]["content"]);
     assert!(
         answer["content"]
             .as_str()

@@ -518,7 +518,7 @@ pub(super) fn present(result: ExecutionResult) -> Result<serde_json::Value> {
     if success {
         Ok(data)
     } else {
-        Err(Failure::new(
+        let mut failure = Failure::new(
             if matched {
                 "BUSINESS_FAILURE"
             } else {
@@ -530,8 +530,14 @@ pub(super) fn present(result: ExecutionResult) -> Result<serde_json::Value> {
             } else {
                 "上游响应不再符合固定版本，已停止执行；请核对原结果，未切换新版本。"
             },
-        )
-        .with_partial(
+        );
+        if matched && result.status == 403 {
+            failure.hint =
+                "业务系统拒绝了请求。请根据 data.body 核对本人在该系统的操作权限和数据范围。";
+        } else if matched && (500..600).contains(&result.status) {
+            failure.hint = "业务服务返回了服务器错误。请用 data.invocationId 和 data.body 中的关联编号核对日志。写操作先核对结果，切勿直接重发。";
+        }
+        Err(failure.with_partial(
             PartialData::Execution(result),
             PartialMeta {
                 complete: Some(false),
