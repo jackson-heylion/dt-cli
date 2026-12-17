@@ -1,4 +1,0 @@
-interface:
-  display_name: "预估准确度分析"
-  short_description: "在选定门店及日期内分析盘点、营业额和订货量准确度，缺数据即说明，不擅自扩大范围"
-  default_prompt: "使用 $predict-accuracy-attribution，只分析已确认门店上周的预估准确度，用中文说明三项结果及有证据的原因。"
