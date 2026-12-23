@@ -3,37 +3,25 @@ name: Platform input contracts
 on:
   workflow_dispatch:
   push:
-    paths:
-      - 'src/interface.rs'
-      - 'src/interface/**'
-      - 'src/output.rs'
-      - 'src/output/**'
+    paths: &contract_paths
+      - 'src/**'
+      - 'catalog/**'
+      - '.impeccable/**'
       - 'build.rs'
       - 'Cargo.toml'
-      - 'tests/platform_root_contract.rs'
-      - 'scripts/check_cli_facts.py'
-      - 'src/platform.rs'
-      - 'src/platform/**'
-      - 'tests/platform_origin.rs'
-      - 'scripts/release/export_public.py'
-      - 'tests/release/test_public_export.py'
-      - '.github/workflows/platform-contract.yml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - 'tests/**'
+      - 'scripts/**'
+      - 'skills/**'
+      - 'ops/**'
+      - '*.md'
+      - '.workbuddy/memory/MEMORY.md'
+      - 'docs/**'
+      - '.scratch/*/issues/**'
+      - '.github/workflows/**'
   pull_request:
-    paths:
-      - 'src/interface.rs'
-      - 'src/interface/**'
-      - 'src/output.rs'
-      - 'src/output/**'
-      - 'build.rs'
-      - 'Cargo.toml'
-      - 'tests/platform_root_contract.rs'
-      - 'scripts/check_cli_facts.py'
-      - 'src/platform.rs'
-      - 'src/platform/**'
-      - 'tests/platform_origin.rs'
-      - 'scripts/release/export_public.py'
-      - 'tests/release/test_public_export.py'
-      - '.github/workflows/platform-contract.yml'
+    paths: *contract_paths
 
 permissions:
   contents: read
@@ -46,9 +34,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: '3.12'
-      - run: cargo test --locked --test platform_origin --test platform_root_contract
-      - run: python3 scripts/check_cli_facts.py
-      - run: python3 -m unittest tests.release.test_public_export
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --lib -- -D clippy::correctness -D clippy::suspicious
+      - run: cargo test --locked --lib --test native_store --test platform_origin --test platform_root_contract --test platform_model_contract --test platform_login_feedback -- --test-threads=1
+      - name: Check CLI facts and affected issue folders
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python3 -B scripts/check_cli_facts.py --changes-since "$BASE_SHA"
+      - name: Check internal interface guide against both environments
+        if: ${{ hashFiles('source-export.json') == '' }}
+        run: python3 -B -m unittest ops.test_dt_smart_reference ops.test_agent_assets
+      - run: cargo test --locked --features local-dev --test platform_outcomes --test native_platform_records -- --test-threads=1
+      - run: cargo test --locked --features local-dev --test platform_execution_http -- --exact marketing::persisted_answer_must_match_the_exact_round_once
+      - run: python3 -m unittest tests.release.test_cli_facts tests.release.test_public_export tests.release.test_skill_package tests.release.test_native_upgrade tests.release.test_distribution tests.release.test_public_verification
+      - run: python3 -m unittest discover -s tests/skills

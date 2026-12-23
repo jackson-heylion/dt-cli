@@ -60,6 +60,44 @@ class SkillPackageTest(unittest.TestCase):
                     self.assertEqual(hashlib.sha256(archive.read(path)).hexdigest(), digest)
             self.assertEqual(hashlib.sha256(output.read_bytes()).hexdigest(), manifest['sha256'])
 
+    def test_local_skill_name_and_packaged_credentials_are_rejected(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            output = root / 'existing.zip'
+            output.write_bytes(b'prior-package')
+            local = root / 'member360-advisor'
+            with self.assertRaisesRegex(SystemExit, '未进入分发范围'):
+                PACKAGER['package'](local, output)
+
+            source = root / 'test-skill'
+            source.mkdir()
+            synthetic = 'member360-brand-0-0.' + 'b' * 64
+            (source / 'SKILL.md').write_text(f'---\nname: test-skill\n---\n{synthetic}')
+            (source / 'LICENSE').write_text('Fixture license')
+            with self.assertRaisesRegex(SystemExit, '疑似凭证') as rejected:
+                PACKAGER['package'](source, output)
+            self.assertNotIn(synthetic, str(rejected.exception))
+            self.assertEqual(output.read_bytes(), b'prior-package')
+
+    def test_reference_to_unshipped_resource_and_secret_config_cannot_enter_zip(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            source = root / 'fixture'
+            source.mkdir()
+            entry = source / 'SKILL.md'
+            entry.write_text('---\nname: fixture\n---\n[plan](internal.md)')
+            (source / 'LICENSE').write_text('fixture')
+            (source / 'internal.md').write_text('Not in package')
+            output = root / 'package.zip'
+            with self.assertRaisesRegex(SystemExit, '未分发'):
+                PACKAGER['package'](source, output)
+            entry.write_text('---\nname: fixture\n---\n[plan](scripts/plan.json)')
+            (source / 'scripts').mkdir()
+            (source / 'scripts/plan.json').write_text(json.dumps({'refresh_token': 'x' * 36}))
+            with self.assertRaisesRegex(SystemExit, '疑似凭证'):
+                PACKAGER['package'](source, output)
+            self.assertFalse(output.exists())
+
     def test_missing_source_file_keeps_existing_output(self):
         with tempfile.TemporaryDirectory() as folder:
             root = pathlib.Path(folder)

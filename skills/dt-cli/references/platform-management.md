@@ -1,16 +1,28 @@
 # 开放平台接口管理
 
-用户要求接入或配置接口时使用。管理会话与员工调用会话分别登录和核权；本人具有管理角色不等于用户授权任意发布或扩大授权对象。复用当前明确的环境、系统、接口和授权范围。
+## 单接口自助维护
 
-需要管理登录时由Agent运行`manage login --profile <管理记录> --environment <prod或stg>`并保持进程，本人完成浏览器验证。未明确环境时默认prod；平台入口由应用固定，管理记录与业务记录分别保存。
+管理和业务调用分别登录。复用本人管理记录，缺少时由 Agent 发起登录并保持进程，等本人完成浏览器验证。示例用测试环境，按任务替换账号、系统和编号。
 
-## 系统维护人
+```sh
+dt-cli manage login --profile editor --environment stg
+dt-cli manage capabilities --profile editor
+dt-cli manage workspace --profile editor --format table
+dt-cli manage workspace --profile editor --system orders:stg --query 订单
+dt-cli manage drafts --profile editor --system orders:stg --id 42:stg
+```
 
-使用 CLI 0.8.7 起提供的 `dt-cli manage workspace --profile <管理记录>` 查看当前环境可维护的系统。加 `--system <系统编码> --query <别名或路径>` 检索接口，按 `--page` 继续查找。使用旧版时先升级客户端。
+按 `--page` 翻页。只维护工作区内本人负责的系统和环境。以下命令省略 `dt-cli manage` 和 `--profile editor`，下列 drafts 命令均带 `--system orders:stg --id 42:stg`，新建用 `--new` 替换 `--id 42:stg`。
 
-维护人可以在指定系统环境内维护草稿。保存前核对预览内容和修订号，由本人确认后使用本次预览的 `confirmationDigest`。当前平台按系统和环境授予负责人权限（OWNER），旧版可能仍显示 MAINTAINER；不从角色名推断权限。自 CLI 0.8.11 起，若 manage capabilities 含 registry-actions，负责人可用 manage drafts publish、enable/disable（明确 --channel internal 或 external）、offline、resume 或 delete，均须带 --system 和 --id。先预览确认目标，再以原 planId 和 digest 调用 manage apply。发布不会自动授权，软删不能恢复。结果未知时先回读，避免重复提交。
+- **保存草稿**（需 `draft-save`）。修改先用 `drafts export --output edit.json`，保留标识和原 `expectedRevision`。新建按原接口定义准备完整文件，修订号填 0。用 `drafts put --input-file edit.json` 预览，核对差异并经本人确认后原命令加 `--confirm <confirmationDigest>`。`SAVED` 仅保存草稿。
+- **发布和启停**（CLI ≥ 0.8.11 且服务端支持 `registry-actions`）。`drafts publish` 发布新版，保持开关和授权。`drafts enable` 或 `drafts disable` 加 `--channel internal`（员工）或 `--channel external`（系统应用）。
+- **下线和删除**。`drafts offline` 关闭两侧并挂起，`drafts resume` 仅解除挂起，需另行启用。`drafts delete` 软删除并保留历史，不能恢复。
 
-## 从定义到计划
+发布、启停、下线、恢复和删除均先预览。核对 `READY`、目标、版本和开关变化，本人确认后用本次 `apply --id <planId> --digest <digest>` 执行。结果不明先查 `status --id <planId>`，草稿保存不明则回读接口。执行后核对版本和开关，业务验收另查。不得自动扩大授权。
+
+新登记时保留原始 OpenAPI。发布前递归移除参数、请求和响应 Schema 中的 `enum`（含嵌套和 JSON 字符串，清单接入用 `overrides.adjusted`），保留类型、必填、业务成功条件和 SSE 终态事件。业务系统决定合法取值。遇到仅有枚举的字段，先按具名业务模型确定类型。
+
+## 按 OpenAPI 清单接入
 
 先调用 `manage capabilities`、`systems`、`drafts`；列表按返回页码继续，不能把第一页当作全部接口。已有系统复用完整配置与当前摘要。已有接口核对草稿修订、已发布版本、来源冲突和已有内部授权，保存原状态。
 
@@ -23,45 +35,9 @@ dt-cli manage plan --profile <management-profile> --manifest <manifest.json>
 dt-cli manage inspect --profile <management-profile> --id <planId>
 ```
 
-完整清单的类型示例；示例系统、路径和授权对象不用于实际应用，实际值来自本次已确认范围与系统回读：
-
-```json
-{
-  "protocolVersion": 1,
-  "environment": "stg",
-  "system": {
-    "systemId": "example-system",
-    "title": "业务系统示例",
-    "environment": "stg",
-    "sourceUrl": null,
-    "allowedOrigins": [],
-    "route": {
-      "upstreamBaseUrl": "https://gateway.example.com/example-system",
-      "authenticationMode": "NATIVE_AUTH",
-      "credentialHeader": "Authorization",
-      "credentialPrefix": "",
-      "timeoutMillis": 15000
-    },
-    "template": null,
-    "enabled": true
-  },
-  "source": {"kind": "FILE", "document": "<OpenAPI JSON原文>"},
-  "selections": [{
-    "sourceKey": "GET /example",
-    "classificationConfirmed": true,
-    "alias": "<业务别名>",
-    "acknowledgeSource": false
-  }],
-  "grants": [{"version": 0, "principalType": "USER", "principalId": "<明确对象>", "enabled": true}],
-  "carryInternal": false
-}
-```
-
 已有系统的 system 对象完整复用当前配置，不能将其模板、认证模式或路由替换为示例值。结构字段由当前管理协议决定，实际 source.document 放经核对的 OpenAPI 原文；`CONFIGURED` 来源使用当前已登记地址且 document=null。新系统的源站、认证方式、头、超时、允许范围和模板逐项核对。
 
 计划 `NOT_READY` 时根据 `issues` 补齐明确读写分类、成功规则、Schema、视角、数据范围、分页和限额。单个 selection 的 `overrides={adjusted:<完整定义>,fields:[<字段枚举>]}` 只覆盖本次确认字段。
-
-所有系统新登记接口时，在开放平台的发布契约中递归移除请求体、路径参数、查询参数、请求头、表单参数、响应和 SSE 事件 Schema 中的 `enum` 约束。保留来源 OpenAPI 原文，把契约调整写入 `overrides.adjusted`，并在提交计划前检查生效契约。参数的 `schema` 和 SSE 的 `eventSchema` 若为 JSON 字符串，先解析再检查。保留字段类型、必填项、独立的业务成功判定和 SSE 终态事件名，业务系统继续校验自身允许的取值。
 
 接口业务说明同时记录：精确/包含/语义匹配方式，状态与日期组合，空值/省略含义，字段是否成对生效，业务允许的取值及含义，上游结果ID到下游输入的关系，默认排序及不能支持的排序。类型、必填、范围和已明确的联动尽量由契约校验；用最窄正常/反例核对实际筛选，不把“请求成功”当作条件生效。修正示例文字时同时核对数值约束，避免“最多5条”文字与已发布100条上限矛盾。
 

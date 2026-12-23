@@ -37,10 +37,7 @@
 
 用户已明确要求写入且对象、参数无歧义时，直接执行一次以下流程；技术 confirm 不要求用户再次点击：
 
-1. `writes prepare --profile <平台账号> --operation <id> --version <n> --input-file <输入.json> --instruction <用户原指令>`，保存 recordId 和服务端 intent。
-2. `writes inspect --id <recordId>`，核对对象、全文、版本和指纹；inspect 不要求含 stage。
-3. `writes confirm --profile <平台账号> --id <recordId> --fingerprint <原指纹>`，核对获准状态。
-4. `writes dispatch --profile <平台账号> --id <recordId>`，单次派发并核对业务结果和原记录。
+准备后保存原记录号与意图，对照版本、本人、对象、全文和原指纹再确认派发。本人已明确本次动作和范围时，无需再为技术确认打断用户。命令选项见 `dt-cli writes --help`。
 
 超时、断开或 result_unknown 后只用 `writes status --profile <平台账号> --id <recordId>` 核对原 intent，不重建、换键或自动派发；新会话不复活旧确认。
 

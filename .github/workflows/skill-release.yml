@@ -3,6 +3,11 @@ name: Universal Skill release
 on:
   workflow_dispatch:
     inputs:
+      minimum_choice:
+        description: Confirm the Skill minimum CLI for publication (keep current or match public stable)
+        type: choice
+        options: [select, keep, stable]
+        default: select
       skill:
         description: Skill directory name under skills/
         type: string
@@ -53,6 +58,11 @@ jobs:
         run: python3 -m pip install -r scripts/release/requirements.txt
       - name: Check universal package and publication behavior
         run: python3 -m unittest discover -s tests/release -p 'test_skill_*.py' -v
+      - name: Verify selected minimum against public stable
+        if: ${{ !inputs.repair_stable_cache }}
+        env:
+          MINIMUM_CHOICE: ${{ inputs.minimum_choice }}
+        run: python3 -B scripts/release/native_upgrade.py --check-skill "$SKILL_NAME" --minimum-choice "$MINIMUM_CHOICE"
       - name: Publish universal Skill and switch Skill channel last
         env:
           QINIU_ACCESS_KEY: ${{ secrets.QINIU_ACCESS_KEY }}

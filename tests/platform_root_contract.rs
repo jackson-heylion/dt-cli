@@ -28,6 +28,24 @@ fn root_help_discovers_current_platform_without_legacy_commands() {
 }
 
 #[test]
+fn management_guide_is_available_offline_as_json_and_markdown() {
+    let (value, code, stderr) = invoke(&["manage", "guide"]);
+    assert_eq!(code, 0, "{value}");
+    assert!(stderr.is_empty());
+    let guide = include_str!("../src/interface/management-guide.md");
+    assert_eq!(value["data"]["markdown"], guide);
+    let out = Command::new(env!("CARGO_BIN_EXE_dt-cli"))
+        .args(["manage", "guide", "--format", "table"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap().trim_end(),
+        guide.trim_end()
+    );
+}
+
+#[test]
 fn nested_help_and_format_positions_share_one_command_definition() {
     for args in [
         vec!["jobs"],

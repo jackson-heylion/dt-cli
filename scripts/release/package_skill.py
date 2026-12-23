@@ -11,6 +11,7 @@ import zipfile
 
 import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from public_inputs import LOCAL_ONLY_SKILLS, check_packaged_links, validate_public_content
 from skill_constants import (RESOURCE_DIRECTORIES, ROOT_FILES, EXCLUDED_PARTS, EXCLUDED_SUFFIXES,
                              MAX_PACKAGE_BYTES, MAX_FILE_BYTES, MAX_FILES, PACKAGE_TIMESTAMP, PORTABLE_FILE_MODE)
 
@@ -48,17 +49,7 @@ def validate_references(source, files):
     for path in files:
         if path.suffix != '.md':
             continue
-        for target in re.findall(r'\]\(([^\s)]+)(?:\s+"[^"]*")?\)', path.read_text(encoding='utf-8')):
-            target = target.strip('<>').split('#', 1)[0]
-            if not target or re.match(r'^[a-zA-Z][a-zA-Z0-9+.-]*:', target):
-                continue
-            candidate = (path.parent / target).resolve()
-            try:
-                relative = candidate.relative_to(source.resolve()).as_posix()
-            except ValueError:
-                raise SystemExit('技能引用必须包含在同一个包中：' + target)
-            if relative not in included:
-                raise SystemExit('技能引用文件缺失或未分发：' + target)
+        check_packaged_links(path.relative_to(source).as_posix(), path.read_text(encoding='utf-8'), included)
 
 
 def entry_bytes(source):
@@ -85,9 +76,13 @@ def entry_bytes(source):
 
 def package(source, output):
     name = source.name
+    if name in LOCAL_ONLY_SKILLS or source.is_symlink():
+        raise SystemExit('本地独立 Skill 未进入分发范围。')
     entry = source / 'SKILL.md'
     if not re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*', name) or not entry.is_file():
         raise SystemExit('需要包含 SKILL.md 的标准 skill 文件夹。')
+    if entry.is_symlink() or (source / 'agents').is_symlink():
+        raise SystemExit('不分发符号链接。')
     text = entry.read_text(encoding='utf-8')
     if not re.search(r'^name:\s*' + re.escape(name) + r'\s*$', text, re.MULTILINE):
         raise SystemExit('Skill 名称与文件夹不一致。')
@@ -97,7 +92,9 @@ def package(source, output):
     for file in files:
         if file.is_symlink() or not file.is_file():
             raise SystemExit('不分发符号链接或缺失文件。')
-        contents.append((file, entry_bytes(source) if file == entry else file.read_bytes()))
+        content = entry_bytes(source) if file == entry else file.read_bytes()
+        validate_public_content(file.relative_to(source).as_posix(), content)
+        contents.append((file, content))
     validate_references(source, files)
     if len(contents) > MAX_FILES or sum(len(data) for _, data in contents) > MAX_PACKAGE_BYTES or any(
             len(data) > MAX_FILE_BYTES for _, data in contents):

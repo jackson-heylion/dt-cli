@@ -1,6 +1,6 @@
 [package]
 name = "dt-cli"
-version = "0.8.12"
+version = "0.8.13"
 edition = "2024"
 rust-version = "1.94"
 build = "build.rs"
@@ -36,6 +36,7 @@ serde_json = { version = "1", features = ["arbitrary_precision"] }
 sha2 = "0.10"
 
 [dev-dependencies]
+syn = { version = "2", features = ["full", "visit"] }
 tempfile = "3"
 tokio = { version = "1", features = ["test-util", "rt-multi-thread"] }
 

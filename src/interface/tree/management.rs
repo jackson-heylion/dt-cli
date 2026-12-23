@@ -64,6 +64,10 @@ pub(super) fn command() -> Command {
         )
         .disable_help_flag(true)
         .subcommand(
+            Command::new("guide")
+                .about("离线接口自助维护手册，无需登录。直接阅读用 dt-cli manage guide --format table"),
+        )
+        .subcommand(
             Command::new("login")
                 .arg(profile_arg().required(true))
                 .args(origin_args())

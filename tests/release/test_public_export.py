@@ -71,6 +71,47 @@ class PublicExportTest(unittest.TestCase):
         self.assertTrue((self.output / 'tests/platform_execution_http.rs').is_file())
         self.assertTrue((self.output / 'Cargo.lock').is_file())
 
+    def test_independent_skill_is_excluded_and_distributed_credentials_are_rejected(self):
+        independent = self.root / 'skills/member360-advisor/SKILL.md'
+        independent.parent.mkdir(parents=True)
+        synthetic = 'member360-brand-0-0.' + 'a' * 64
+        independent.write_text(synthetic)
+        self.git('add', '.')
+        self.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                 'commit', '-qm', 'local Skill fixture')
+        self.commit = self.git('rev-parse', 'HEAD').strip()
+        self.export()
+        self.assertFalse((self.output / 'skills/member360-advisor').exists())
+
+        self.output = self.root.parent / 'rejected'
+        (self.root / 'docs/public/README.md').write_text(synthetic)
+        self.git('add', 'docs/public/README.md')
+        self.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                 'commit', '-qm', 'credential fixture')
+        self.commit = self.git('rev-parse', 'HEAD').strip()
+        with self.assertRaisesRegex(SystemExit, '疑似凭证') as rejected:
+            self.export()
+        self.assertNotIn(synthetic, str(rejected.exception))
+        self.assertFalse(self.output.exists())
+
+    def test_public_readme_resolves_in_the_export_not_the_private_checkout(self):
+        source = self.root / 'docs/public/README.md'
+        source.write_text('[private](docs/acceptance/internal.md)')
+        self.git('add', 'docs/public/README.md')
+        self.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                 'commit', '-qm', 'private link fixture')
+        self.commit = self.git('rev-parse', 'HEAD').strip()
+        with self.assertRaisesRegex(SystemExit, '未分发'):
+            self.export()
+        self.assertFalse(self.output.exists())
+        source.write_text('[source](src/main.rs)')
+        self.git('add', 'docs/public/README.md')
+        self.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                 'commit', '-qm', 'public link fixture')
+        self.commit = self.git('rev-parse', 'HEAD').strip()
+        self.export()
+        self.assertTrue((self.output / 'src/main.rs').is_file())
+
     def test_existing_checkout_is_not_overwritten(self):
         self.output.mkdir()
         sentinel = self.output / 'existing.txt'

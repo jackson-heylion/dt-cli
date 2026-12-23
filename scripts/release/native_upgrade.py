@@ -16,6 +16,8 @@ import zipfile
 from index import MAX_ZIP, digest, read_json, version
 from native_ci import ROOT, data, run
 from verify_public import NoRedirect
+from skill_constants import DEFAULT_SKILL, skill_keys
+from public_inputs import LOCAL_ONLY_SKILLS
 
 TARGET = 'x86_64-pc-windows-msvc'
 JOB_ID = 'J' * 43
@@ -198,19 +200,55 @@ def verify(package, previous):
     return dict(verified=True, candidateVersion=candidate['version'], previousStable=previous.stable.evidence())
 
 
+def check_minimum(minimum, stable, choice):
+    if choice not in ('keep', 'stable'):
+        raise ValueError('Choose keep or stable before publication')
+    if not (0, 8, 0) <= version(minimum) <= version(stable) or (choice == 'stable' and minimum != stable):
+        raise ValueError(f'Skill minimum {minimum} conflicts with {choice} and public stable {stable}')
+    print(json.dumps(dict(minimumCliVersion=minimum, stable=stable, choice=choice)))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--package', type=pathlib.Path)
     mode.add_argument('--before-publish', type=pathlib.Path)
+    mode.add_argument('--check-skill')
+    parser.add_argument('--minimum-choice', choices=('keep', 'stable'))
     args = parser.parse_args()
+    if args.check_skill in LOCAL_ONLY_SKILLS:
+        raise SystemExit('本地独立 Skill 未进入分发范围。')
+    if not args.package and args.minimum_choice is None:
+        parser.error('--minimum-choice is required before publication')
     distribution = read_json(ROOT / 'skills/dt-cli/scripts/distribution.json')
     fetch = download_from(distribution['publicBaseUrl'])
     channel = distribution['channelKey']
-    if args.before_publish:
-        require_verified_baseline(args.before_publish, Stable.from_json(json.loads(fetch(channel, 16384))))
-    else:
+    if args.package:
         print(json.dumps(verify(args.package, previous_windows(fetch, channel))))
+        return
+    stable = Stable.from_json(json.loads(fetch(channel, 16384)))
+    if args.before_publish:
+        require_verified_baseline(args.before_publish, stable)
+        packages = list((args.before_publish / 'skills').glob('*/dt-cli-skill.zip'))
+        if len(packages) != 1:
+            raise ValueError('Require a single bundled dt-cli Skill')
+        with zipfile.ZipFile(packages[0]) as bundle:
+            packaged = json.loads(bundle.read('dt-cli/scripts/distribution.json'))
+        if packaged['minimumCliVersion'] != distribution['minimumCliVersion']:
+            raise ValueError('Bundled Skill minimum differs from the reviewed source')
+        # 切换后重跑同一制品时，按该制品已经核验过的前版复核当时的选择。
+        candidate = Stable.from_json(read_json(args.before_publish / channel))
+        if candidate == stable:
+            evidence = read_json(args.before_publish / 'releases' / candidate.version / 'dt-cli-windows-x64.native-check.json')
+            baseline = evidence['windowsUpgrade']['previousStable']['version']
+        else:
+            baseline = stable.version
+    else:
+        baseline = stable.version
+        if args.check_skill != DEFAULT_SKILL:
+            skill_keys(args.check_skill, 'unused')
+            distribution = read_json(ROOT / 'skills' / args.check_skill / 'scripts/distribution.json')
+    check_minimum(distribution['minimumCliVersion'], baseline, args.minimum_choice)
 
 
 if __name__ == '__main__':

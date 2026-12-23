@@ -125,6 +125,11 @@ pub fn render(v: &Value, table: bool) -> String {
     if !table {
         return serde_json::to_string(v).unwrap();
     }
+    if v["operationId"] == "platform.manage.guide"
+        && let Some(markdown) = v["data"]["markdown"].as_str()
+    {
+        return markdown.trim_end().to_owned();
+    }
     if v["operationId"] == "platform.manage"
         && v["ok"] == true
         && let Some(rows) = workspace_table(&v["data"])

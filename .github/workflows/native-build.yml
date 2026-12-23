@@ -3,6 +3,11 @@ name: Native build
 on:
   workflow_dispatch:
     inputs:
+      minimum_choice:
+        description: Confirm the Skill minimum CLI for publication (keep current or match public stable)
+        type: choice
+        options: [select, keep, stable]
+        default: select
       publish:
         description: Publish verified artifacts to the configured Qiniu stable channel
         type: boolean
@@ -122,6 +127,7 @@ jobs:
     if: ${{ inputs.publish && github.ref == 'refs/heads/main' }}
     uses: ./.github/workflows/native-publish.yml
     with:
+      minimum_choice: ${{ inputs.minimum_choice }}
       source_commit: ${{ github.sha }}
       run_id: ${{ github.run_id }}
       publish_skill: ${{ inputs.publish_skill }}

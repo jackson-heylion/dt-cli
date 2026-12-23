@@ -1,9 +1,9 @@
 ---
 name: dt-cli
-description: 使用 dt-cli 安装更新、WorkBuddy 复验、登录、调用已授权接口、恢复任务或管理指定的平台接口；业务查询使用对应业务 Skill。
+description: 使用 dt-cli 安装更新、WorkBuddy 复验、登录、调用已授权接口、恢复任务或自助维护接口（增删改查、发布、启停、下线与恢复）；业务查询使用对应业务 Skill。
 license: MIT
 metadata:
-  version: "0.8.12"
+  version: "0.8.13"
 ---
 
 # dt-cli
@@ -12,14 +12,7 @@ metadata:
 
 ## 环境
 
-本组织新任务未指定环境时默认正式环境；用户明确指定的环境优先，续办原任务沿用其已明确环境。
-
-| 用户明确选择 | `--environment` |
-| --- | --- |
-| 未指定或正式环境 | `prod` |
-| 测试环境 | `stg` |
-
-按任务环境选择本人的匹配记录；已有测试账号或旧上下文不替代用户的环境选择。登录只传记录名及环境，入口映射和旧记录地址校验交由应用完成；账号准备与新旧入口范围见[平台环境](references/environments.md)。
+新任务默认正式，用户明确选择优先，续办沿用原环境。按[平台环境](references/environments.md)选择本人账号，歧义时核实。
 
 接口选择与业务参数以业务团队提供的接入说明为准。
 
@@ -46,6 +39,6 @@ metadata:
 | 当前需要 | 参考 |
 | --- | --- |
 | WorkBuddy 更新后复验 | [实机复验](references/install.md#workbuddy-实机复验) |
-| 接入或配置指定接口 | [接口管理](references/platform-management.md) |
+| 自助维护接口、接入或发布 | [接口管理](references/platform-management.md) |
 | 浏览器登录未完成 | [浏览器登录](references/login.md) |
 | 调用或本地存储失败 | [恢复](references/recovery.md) |

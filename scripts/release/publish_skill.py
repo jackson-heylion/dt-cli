@@ -11,6 +11,7 @@ import time
 import zipfile
 
 from package_skill import package
+from public_inputs import LOCAL_ONLY_SKILLS
 from publish_qiniu import QiniuStore, configuration, sha, publish_immutable, timed
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -21,6 +22,8 @@ STABLE_ARCHIVE_KEY = DEFAULT_STABLE_ARCHIVE
 
 def assemble(output, skill_name=DEFAULT_SKILL):
     import yaml
+    if skill_name in LOCAL_ONLY_SKILLS:
+        raise ValueError('Local-only Skill cannot be released')
     source = ROOT / 'skills' / skill_name
     channel_key, release_key, archive_key, _ = skill_keys(skill_name, 'unused')
     config = json.loads((source / 'scripts/distribution.json').read_bytes())

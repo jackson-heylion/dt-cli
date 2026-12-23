@@ -3,6 +3,11 @@ name: Publish and verify native distribution
 on:
   workflow_dispatch:
     inputs:
+      minimum_choice:
+        description: Confirm the Skill minimum CLI for publication (keep current or match public stable)
+        type: choice
+        options: [select, keep, stable]
+        default: select
       source_commit:
         description: Validated native source commit
         type: string
@@ -17,6 +22,9 @@ on:
         default: true
   workflow_call:
     inputs:
+      minimum_choice:
+        type: string
+        required: true
       source_commit:
         type: string
         required: true
@@ -71,7 +79,9 @@ jobs:
       - name: Install pinned upload SDK
         run: python3 -m pip install -r scripts/release/requirements.txt
       - name: Match Windows upgrade evidence to the current stable baseline
-        run: python3 -B scripts/release/native_upgrade.py --before-publish output/distribution
+        env:
+          MINIMUM_CHOICE: ${{ inputs.minimum_choice }}
+        run: python3 -B scripts/release/native_upgrade.py --before-publish output/distribution --minimum-choice "$MINIMUM_CHOICE"
       - name: Publish immutable packages and switch stable last
         env:
           QINIU_ACCESS_KEY: ${{ secrets.QINIU_ACCESS_KEY }}

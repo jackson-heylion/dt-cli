@@ -5,13 +5,17 @@ import hashlib
 import json
 import pathlib
 import subprocess
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from public_inputs import LOCAL_ONLY_SKILLS, check_packaged_links, validate_public_content
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 FILES = {'.gitattributes', '.gitignore', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'build.rs'}
 PREFIXES = ('src/', 'catalog/', 'tests/', 'examples/', 'scripts/', 'skills/', '.github/workflows/')
 PUBLIC_README = 'docs/public/README.md'
 # 内部五仓验收只在私有项目维护，公开构建测试仍保留。
-PRIVATE_PREFIXES = ('tests/platform_multi_role_e2e/',)
+PRIVATE_PREFIXES = ('tests/platform_multi_role_e2e/', *(f'skills/{name}/' for name in LOCAL_ONLY_SKILLS))
 PRIVATE_FILES = {
     'scripts/governed-stg-acceptance.sh',
     '.github/workflows/internal-platform-contracts.yml',
@@ -41,9 +45,15 @@ def export(commit, output):
         if kind != 'blob' or mode not in ('100644', '100755'):
             raise SystemExit(f'Non-regular public input: {path}')
         destination = 'README.md' if path == PUBLIC_README else path
-        selected.append((destination, mode, git('cat-file', 'blob', oid)))
-    if not any(path == 'README.md' for path, _, _ in selected):
+        content = git('cat-file', 'blob', oid)
+        validate_public_content(path, content)
+        selected.append((destination, mode, content))
+    included = {path for path, _, _ in selected}
+    if 'README.md' not in included:
         raise SystemExit('Committed public README is missing.')
+    for name, _, content in selected:
+        if name == 'README.md' or (name.startswith('skills/') and name.endswith('.md')):
+            check_packaged_links(name, content.decode('utf-8'), included)
     output.mkdir(parents=True, exist_ok=True)
     digests = {}
     for path, mode, content in selected:

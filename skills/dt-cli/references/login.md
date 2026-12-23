@@ -13,19 +13,7 @@
 
 ## 进度含义
 
-| 实际证据 | 可得结论与动作 |
-| --- | --- |
-| `checking_network` | CLI使用随后换码的客户端检查匿名平台接口；尚未请求打开浏览器 |
-| `opening_browser` | 正在请求系统打开；窗口尚未确认 |
-| `waiting_for_browser` / `browserLaunch=requested` | 打开调用没有报错；窗口显示、页面加载与验证结果仍待确认 |
-| `open_browser_failed` / `browserLaunch=failed` | 自动打开调用失败；进程仍在等待，可按下节使用本次链接 |
-| `browserLaunch=disabled` | 此次参数禁止自动打开；按用户选定的自行打开流程处理 |
-| `callback_connected` / `callbackStatus=connected` | 本机端口收到连接。空连接、无关请求或未发完的请求会被略过，原等待期限继续计算 |
-| `callback_received` / `callbackStatus=validated` | 回调通过校验；继续等待换码、保存及最终结果 |
-| `exchanging_code` | CLI 开始向平台换码；结果仍待确认 |
-| `TIMEOUT` / `timed_out` | 本次期限内没有取得有效授权回调；原因仍须结合窗口、页面和端口事实判断 |
-
-各阶段按实际事件与最终结果判断，缺失字段记为未知。`waitSeconds` 是CLI回调期限，`pollMaxSeconds` 和 `commandTimeoutSeconds` 是工具读取上限与总超时建议下限；后两者不能代替实际工具配置。进度仅写标准错误，标准输出留给最终信封；不凭 `waiting_for_browser`、放开沙箱或单次超时宣称页面已打开、排除权限问题或归因于本人未操作。
+打开浏览器的调用返回后，仍需确认本人看到页面。回环端口有连接、回调通过校验、换码和最终保存是不同阶段。进度看标准错误，登录结论看原进程的退出状态和最终信封。超时原因需要结合实际页面、进程和网络判断。
 
 ## 未完成时定位
 

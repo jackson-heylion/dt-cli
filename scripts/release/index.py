@@ -5,10 +5,17 @@ import hashlib
 import json
 import pathlib
 import re
+import sys
 import zipfile
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from public_inputs import validate_public_content
+from skill_constants import MAX_PACKAGE_BYTES, MAX_FILE_BYTES, MAX_FILES
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 MAX_ZIP = 256 * 1024 * 1024
+NATIVE_CHECKS = ('package', 'installer', 'launcher', 'bad-zip-preserves-installation', 'local-upgrade-check',
+                 'skill-https-first-install', 'skill-repeat-offline-and-bad-zip')
 COMPATIBILITY = dict(bootstrapSchema=1, profileFormat=1, credentialFormat=1,
                      installerSchema=1, launcherSchema=1, minimumSkillVersion='0.8.0',
                      maximumSkillVersionExclusive='1.0.0')
@@ -67,6 +74,9 @@ def native(folder, name, target):
             raise ValueError('Native evidence does not describe this manifest')
     if evidence['target'] != target['target'] or evidence['archiveSha256'] != digest(data) or evidence['nativeProbe'] != 'performed':
         raise ValueError('Native evidence does not describe this ZIP')
+    checks = evidence.get('checks')
+    if not isinstance(checks, list) or not set(NATIVE_CHECKS).issubset(checks):
+        raise ValueError('Missing required native checks: ' + name)
     if archive.with_suffix('.zip.sha256').read_text().split()[0] != digest(data):
         raise ValueError('ZIP checksum sidecar differs')
     return manifest, data
@@ -109,6 +119,12 @@ def assemble(artifacts, output, sequence):
         if any(content != contents[0] for content in contents[1:]):
             raise ValueError('Native jobs packaged different Skills')
         with zipfile.ZipFile(folders[0] / filename) as package:
+            entries = package.infolist()
+            if (len(entries) > MAX_FILES or sum(i.file_size for i in entries) > MAX_PACKAGE_BYTES
+                    or any(i.file_size > MAX_FILE_BYTES for i in entries)):
+                raise ValueError('Packaged Skill exceeds size limits')
+            for entry in entries:
+                validate_public_content(entry.filename, package.read(entry))
             config_bytes = package.read('dt-cli/scripts/distribution.json')
             if json.loads(config_bytes) != config:
                 raise ValueError('Skill has a different distribution configuration')

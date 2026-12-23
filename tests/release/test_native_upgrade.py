@@ -4,9 +4,13 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+import io
+from contextlib import redirect_stderr
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts/release'))
-from native_upgrade import Stable, TARGET, previous_windows, require_verified_baseline
+from native_ci import check_bootstrap_tests
+from native_upgrade import Stable, TARGET, check_minimum, previous_windows, require_verified_baseline
 
 CHANNEL = 'channels/native-stable.json'
 
@@ -25,6 +29,28 @@ def pointer(tag, sequence, digest):
 
 
 class NativeUpgradeTests(unittest.TestCase):
+    def test_native_evidence_requires_a_real_non_skipped_case(self):
+        class NativeBootstrapTest(unittest.TestCase):
+            def test_pass(self):
+                pass
+
+            @unittest.skip('fixture')
+            def test_skip(self):
+                pass
+
+        with redirect_stderr(io.StringIO()), patch('native_ci.platform.system', return_value='Darwin'):
+            check_bootstrap_tests(unittest.TestSuite([NativeBootstrapTest('test_pass')]))
+            for suite in (unittest.TestSuite(), unittest.TestSuite([NativeBootstrapTest('test_skip')])):
+                with self.assertRaisesRegex(SystemExit, 'Missing or failed'):
+                    check_bootstrap_tests(suite)
+
+    def test_publication_requires_an_explicit_compatible_minimum(self):
+        check_minimum('0.8.0', '0.8.6', 'keep')
+        check_minimum('0.8.6', '0.8.6', 'stable')
+        for choice, minimum in [(None, '0.8.6'), ('stable', '0.8.0'), ('keep', '0.8.7'), ('keep', '0.7.9')]:
+            with self.assertRaises(ValueError):
+                check_minimum(minimum, '0.8.6', choice)
+
     def test_previous_windows_requires_the_public_index_and_exact_archive(self):
         archive = b'published archive'
         tag = '0.8.1'

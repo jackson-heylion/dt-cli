@@ -85,6 +85,12 @@ pub(crate) async fn execute(
         return (Some(v), c, table);
     }
     let (name, options) = parsed.subcommand().unwrap();
+    if name == "manage" && options.subcommand_name() == Some("guide") {
+        let guide = include_str!("interface/management-guide.md");
+        let result = Ok(serde_json::json!({ "markdown": guide }));
+        let (v, c) = output::envelope_result("platform.manage.guide", None, result);
+        return (Some(v), c, table);
+    }
     let operation = match name {
         "version" | "install" | "upgrade" | "doctor" => name.to_owned(),
         "skill" => "skill.install".to_owned(),

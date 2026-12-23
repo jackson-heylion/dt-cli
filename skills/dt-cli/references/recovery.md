@@ -39,4 +39,4 @@ macOS 或 Windows WorkBuddy 中的 `atomic_replace` / `permission_denied`：用�
 
 平台额度用完或限流服务暂停时，如果 CLI 明确提示「本次未发到业务系统」并给出 `continue-original-write`，可以等到 `error.details.retryAfterSeconds` 所示时间或服务恢复后，用该动作里的原账号和记录号手动执行 `writes dispatch`。写入的 `retryable` 仍为 `false`。`rateLimitSource` 表示平台、网关、上游或未知来源，仅凭 `429` 或事后查到原意图仍已授权，不能继续发送。
 
-接口详情没有发送间隔时，CLI 按默认 100 毫秒发送。遇到 `CLI_INTERVAL_UNAVAILABLE` 时，等待接口详情恢复后继续原任务。读取工作包保留已保存的页，写入按对应记录的恢复动作处理。
+遇到 `CLI_INTERVAL_UNAVAILABLE` 时，等待接口详情恢复后继续原任务。读取工作包保留已保存的页，写入按对应记录的恢复动作处理。

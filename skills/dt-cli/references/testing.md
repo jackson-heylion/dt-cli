@@ -14,7 +14,7 @@ python3 <底座目录>/scripts/test_run.py run --directory <任务目录> --name
 
 start 以实际取时为起点，此前部分记未记录；缺 Python 时说明计时缺项，继续可完成的业务。stage 切分墙钟阶段，run 的 `--` 后按参数数组传入，含空格路径是一个参数。输出使用任务目录内新文件，失败也记录且不自动重试。
 
-kind 可选：local（本地操作）、profile（账号元数据）、resolve（契约）、view（视角）、read（读取）、write（已授权写入步骤）。CLI 命令加 --cli，自动保存原输出、最终信封和正文；日志不含完整参数或凭证。
+统计类别以 `test_run.py run --help` 为准。CLI 调用加 `--cli` 保存原输出、最终信封和正文。
 
 输入按[输入封装](input.md)构造，成功才继续。已有明确修正依据且允许重试时，用新输出并传 `--attempt 2 --retry-reason <原因>`；未知发送只查原记录。
 
@@ -23,14 +23,14 @@ kind 可选：local（本地操作）、profile（账号元数据）、resolve�
 输入均准备完毕后，可用 batch 执行独立解析或读取；依赖步骤与写入保持顺序。计划示意：
 
 ```json
-{"parallelism":3,"calls":[{"name":"读取名称","kind":"read","cli":true,"output":"result.json","argv":["真实launcher","platform","call","--profile","原账号","--operation","已解析编号","--version","整数版本","--input-file","输入绝对路径"]}]}
+{"parallelism":3,"calls":[{"name":"读取名称","kind":"read","cli":true,"output":"result.json","argv":["真实launcher","call","--profile","原账号","--operation","已解析编号","--version","整数版本","--input-file","输入绝对路径"]}]}
 ```
 
 ```sh
 python3 <底座目录>/scripts/test_run.py batch --directory <任务目录> --group 主数据 --plan <计划.json>
 ```
 
-单组最多20项，并发1至4，仍受任务与接口限额约束。报告按实际时间重叠判断并发，相同组名不等于并发。
+并发按实际时间重叠判断，分组名称只用于归类。
 
 ## 完成
 

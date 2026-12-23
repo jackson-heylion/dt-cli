@@ -3,6 +3,11 @@ name: Publish verified artifacts
 on:
   workflow_dispatch:
     inputs:
+      minimum_choice:
+        description: Confirm the Skill minimum CLI for publication (keep current or match public stable)
+        type: choice
+        options: [select, keep, stable]
+        default: select
       run_id:
         description: Native build run with successful platform and assemble jobs
         type: string
@@ -50,6 +55,7 @@ jobs:
     needs: validate
     uses: ./.github/workflows/native-publish.yml
     with:
+      minimum_choice: ${{ inputs.minimum_choice }}
       source_commit: ${{ needs.validate.outputs.commit }}
       run_id: ${{ inputs.run_id }}
     secrets: inherit

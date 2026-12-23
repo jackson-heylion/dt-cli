@@ -9,7 +9,10 @@ import platform
 import subprocess
 import sys
 import tempfile
+import unittest
 import zipfile
+
+from index import NATIVE_CHECKS
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
@@ -30,6 +33,23 @@ def data(argv):
     if body.get('ok') is not True or not isinstance(body.get('data'), dict):
         raise SystemExit('Native command did not return a successful JSON envelope.')
     return body['data']
+
+
+def check_bootstrap_tests(suite):
+    # A successful unittest command can still mean every native test was skipped.
+    seen = set()
+
+    class Report(unittest.TextTestResult):
+        def addSuccess(self, test):
+            seen.add(test.id().split('.')[-2])
+            super().addSuccess(test)
+
+    result = unittest.TextTestRunner(verbosity=2, resultclass=Report).run(suite)
+    required = {'NativeBootstrapTest'}
+    if platform.system() == 'Windows':
+        required.add('SkillWrapperTest')
+    if not result.wasSuccessful() or not required.issubset(seen):
+        raise SystemExit('Missing or failed native bootstrap test.')
 
 
 def verify(target, name, verify_upgrade=False):
@@ -61,7 +81,8 @@ def verify(target, name, verify_upgrade=False):
          '--output', archive, '--kind', 'release'])
     os.environ['DT_CLI_NATIVE_BOOTSTRAP_BINARY'] = str(binary)
     print('Checking isolated HTTPS Skill bootstrap', flush=True)
-    run([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests/release', '-p', 'test_skill_bootstrap.py', '-v'])
+    sys.path.insert(0, str(ROOT))
+    check_bootstrap_tests(unittest.TestLoader().discover(str(ROOT / 'tests/release'), pattern='test_skill_bootstrap.py'))
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     with tempfile.TemporaryDirectory(prefix='dt-cli-native-') as temporary:
         print('Checking native installer, launcher and upgrade safeguards', flush=True)
@@ -92,8 +113,7 @@ def verify(target, name, verify_upgrade=False):
                 'catalogDigest': probe['catalogDigest'], 'sourceVersion': probe['sourceVersion'],
                 'target': target, 'os': platform.system(), 'architecture': architecture,
                 'archiveSha256': digest, 'nativeProbe': 'performed',
-                'checks': ['package', 'installer', 'launcher', 'bad-zip-preserves-installation', 'local-upgrade-check',
-                           'skill-https-first-install', 'skill-repeat-offline-and-bad-zip'],
+                'checks': list(NATIVE_CHECKS),
                 'iamLoginPerformed': False}
     if verify_upgrade:
         print('Checking real Windows upgrade and rollback against public stable', flush=True)

@@ -87,7 +87,8 @@ class DistributionTest(unittest.TestCase):
             digest = INDEX.digest(archive.read_bytes())
             archive.with_suffix('.zip.sha256').write_text(digest + '  ' + archive.name)
             evidence = dict(version='0.4.1', buildCommit='a' * 40, catalogDigest='b' * 64,
-                            sourceVersion='fixture', target=target['target'], archiveSha256=digest, nativeProbe='performed')
+                            sourceVersion='fixture', target=target['target'], archiveSha256=digest, nativeProbe='performed',
+                            checks=INDEX.NATIVE_CHECKS)
             (folder / f'dt-cli-{name}.native-check.json').write_text(json.dumps(evidence))
             with zipfile.ZipFile(folder / 'dt-cli-skill.zip', 'w') as package:
                 package.writestr(zipfile.ZipInfo('dt-cli/scripts/distribution.json', (2026, 1, 1, 0, 0, 0)), configuration)
@@ -178,6 +179,24 @@ class DistributionTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 INDEX.assemble(artifacts, root / 'mismatch', 1)
             self.assertFalse((root / 'mismatch').exists())
+
+    def test_incomplete_native_checks_and_sensitive_zip_entries_are_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            artifacts = self.fixture(root)
+            proof = artifacts / 'windows-x64/dt-cli-windows-x64.native-check.json'
+            original = proof.read_bytes()
+            for checks in ([], INDEX.NATIVE_CHECKS[:-1]):
+                proof.write_text(json.dumps(dict(json.loads(original), checks=checks)))
+                with self.assertRaisesRegex(ValueError, 'required native checks'):
+                    INDEX.assemble(artifacts, root / 'missing', 1)
+            proof.write_bytes(original)
+            for bundle in artifacts.glob('*/dt-cli-skill.zip'):
+                with zipfile.ZipFile(bundle, 'a') as archive:
+                    archive.writestr(zipfile.ZipInfo('dt-cli/settings.json'), '{"apiKey":"' + 'a' * 40 + '"}')
+            with self.assertRaisesRegex(SystemExit, '疑似凭证'):
+                INDEX.assemble(artifacts, root / 'sensitive', 1)
+            self.assertFalse((root / 'sensitive').exists())
 
     def test_incompatible_packaged_skill_cannot_create_a_stable_channel(self):
         with tempfile.TemporaryDirectory() as temporary:
