@@ -678,3 +678,118 @@ async fn no_change_does_not_request_confirmation_or_bypass_the_published_system_
     );
     assert!(f.state().writes.is_empty());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn owner_previews_each_lifecycle_action_then_confirms_once_even_after_lost_reply() {
+    let f = Fixture::start().await;
+    f.state().system["authority"] = json!("OWNER");
+    for (name, channel) in [
+        ("publish", None),
+        ("enable", Some("internal")),
+        ("disable", Some("external")),
+        ("offline", None),
+        ("resume", None),
+        ("delete", None),
+    ] {
+        let mut args = vec![
+            "drafts",
+            name,
+            "--system",
+            "orders:fixture",
+            "--id",
+            "42:fixture",
+        ];
+        if let Some(c) = channel {
+            args.extend(["--channel", c]);
+        }
+        let plan = f.invoke(&args, 0);
+        let s = &plan["data"]["snapshot"];
+        assert_eq!(s["action"], name.to_uppercase());
+        assert_eq!(
+            s["channel"],
+            channel.map_or(Value::Null, |c| json!(c.to_uppercase()))
+        );
+        assert_eq!(s["systemEnvironmentId"], "orders:fixture");
+        assert_eq!(s["draftId"], "42:fixture");
+        assert!(f.state().writes.is_empty());
+    }
+    let id = "P".repeat(43);
+    let digest = "f".repeat(64);
+    let apply = ["apply", "--id", &id, "--digest", &digest];
+    assert_eq!(
+        f.invoke(&["apply", "--id", &id, "--digest", &"a".repeat(64)], 2)["error"]["code"],
+        "PLAN_DIGEST_MISMATCH"
+    );
+    assert!(f.state().writes.is_empty());
+    f.state().lost_response = true;
+    assert_eq!(f.invoke(&apply, 0)["data"]["state"], "APPLIED");
+    assert_eq!(f.invoke(&apply, 0)["data"]["state"], "APPLIED");
+    assert_eq!(f.state().writes.len(), 1);
+    assert_eq!(
+        f.invoke(&["status", "--id", &id], 0)["data"]["state"],
+        "APPLIED"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn lifecycle_preview_rejects_old_server_wrong_scope_stale_authority_or_not_ready() {
+    let f = Fixture::start().await;
+    let args = [
+        "drafts",
+        "delete",
+        "--system",
+        "orders",
+        "--id",
+        "42:fixture",
+    ];
+    f.invoke(
+        &[
+            "drafts",
+            "delete",
+            "--system",
+            "orders:prod",
+            "--id",
+            "42:fixture",
+        ],
+        2,
+    );
+    f.invoke(
+        &[
+            "drafts",
+            "enable",
+            "--system",
+            "orders",
+            "--id",
+            "42:fixture",
+        ],
+        2,
+    );
+    assert!(f.state().calls.is_empty());
+    f.state().lifecycle_supported = false;
+    assert_eq!(
+        f.invoke(&args, 6)["error"]["code"],
+        "MANAGEMENT_FEATURE_UNAVAILABLE"
+    );
+    assert_eq!(f.state().calls.len(), 1);
+    f.state().lifecycle_supported = true;
+    assert_eq!(f.invoke(&args, 4)["error"]["code"], "AUTH_DENIED");
+    f.state().system["authority"] = json!("OWNER");
+    f.state().wrong_target = true;
+    f.invoke(&args, 5);
+    f.state().wrong_target = false;
+    f.state().lifecycle_blocked = true;
+    assert_eq!(f.invoke(&args, 0)["data"]["state"], "NOT_READY");
+    let apply = [
+        "apply",
+        "--id",
+        &"P".repeat(43),
+        "--digest",
+        &"f".repeat(64),
+    ];
+    assert_eq!(f.invoke(&apply, 2)["error"]["code"], "PLAN_NOT_READY");
+    f.state().lifecycle_blocked = false;
+    f.invoke(&args, 0);
+    f.state().system["authority"] = json!("MAINTAINER");
+    assert_eq!(f.invoke(&apply, 4)["error"]["code"], "AUTH_DENIED");
+    assert!(f.state().writes.is_empty());
+}

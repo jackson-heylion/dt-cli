@@ -49,6 +49,12 @@ fn nested_help_and_format_positions_share_one_command_definition() {
         vec!["manage", "settings", "update"],
         vec!["manage", "drafts", "export"],
         vec!["manage", "drafts", "put"],
+        vec!["manage", "drafts", "publish"],
+        vec!["manage", "drafts", "enable"],
+        vec!["manage", "drafts", "disable"],
+        vec!["manage", "drafts", "offline"],
+        vec!["manage", "drafts", "resume"],
+        vec!["manage", "drafts", "delete"],
     ] {
         let scope = format!("dt-cli {}", args.join(" "));
         let mut help = args;

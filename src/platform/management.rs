@@ -1,5 +1,6 @@
 //! 本人平台管理命名空间；独立用途记录，不复用门户 Cookie 或员工业务凭证。
 mod http;
+mod lifecycle;
 pub(crate) mod model;
 mod plans;
 mod query_model;
@@ -52,6 +53,8 @@ pub(super) async fn execute(
         "workspace" | "settings-show" | "settings-update" | "draft-export" | "draft-put" => {
             workspace::execute(rt, &stored, &name, options).await
         }
+        "draft-publish" | "draft-enable" | "draft-disable" | "draft-offline" | "draft-resume"
+        | "draft-delete" => serialize(lifecycle::preview(rt, &stored, options).await?),
         "plan" => serialize(plans::plan(rt, &stored, &options.manifest).await?),
         "inspect" => serialize(
             plans::inspect(rt, &stored, options.id.as_deref().ok_or_else(invalid)?).await?,

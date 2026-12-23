@@ -120,9 +120,12 @@ pub(super) async fn plan(rt: &Runtime, stored: &PlatformProfile, file: &str) -> 
     )
     .await?;
     validate_plan(stored, &planned)?;
-    if planned.snapshot.system.system_id != manifest.system.system_id
-        || (planned.snapshot.carry_internal && !manifest.carry_internal)
-        || !grants_within_request(&manifest.grants, &planned.snapshot.grants)
+    let PlanSnapshot::Manifest(snapshot) = &planned.snapshot else {
+        return Err(crate::http::protocol());
+    };
+    if snapshot.system.system_id != manifest.system.system_id
+        || (snapshot.carry_internal && !manifest.carry_internal)
+        || !grants_within_request(&manifest.grants, &snapshot.grants)
     {
         return Err(crate::http::protocol());
     }
@@ -147,13 +150,16 @@ fn grants_within_request(requested: &[Grant], planned: &[Grant]) -> bool {
     })
 }
 
-fn validate_plan(stored: &PlatformProfile, plan: &Plan) -> Result<()> {
+pub(super) fn validate_plan(stored: &PlatformProfile, plan: &Plan) -> Result<()> {
     if plan.protocol_version != 1
         || !handle(&plan.plan_id)
-        || plan.digest.len() != 64
+        || !super::workspace::digest(&plan.digest)
         || plan.environment != stored.environment
         || plan.actor_id != format!("EMPLOYEE:{}", stored.subject_id)
-        || plan.snapshot.system.environment != stored.environment
+        || match &plan.snapshot {
+            PlanSnapshot::Manifest(snapshot) => snapshot.system.environment != stored.environment,
+            PlanSnapshot::Registry(snapshot) => !snapshot.valid(&stored.environment, &plan.state),
+        }
     {
         return Err(crate::http::protocol());
     }
@@ -244,12 +250,22 @@ fn application_blocker(plan: &Plan, digest: &str) -> Option<Failure> {
         return Some(Failure::new("PLAN_EXPIRED", 2, "计划已过期，未应用。")
             .with_hint("先用 dt-cli manage status --id <原计划编号> 核对执行结果，确认未生效后再生成新计划。"));
     }
+    if let PlanSnapshot::Registry(s) = &plan.snapshot {
+        if plan.state != "READY" || !s.issues.is_empty() || !s.valid(&plan.environment, &plan.state)
+        {
+            return Some(Failure::new("PLAN_NOT_READY", 2, "当前接口动作未就绪，未执行。").with_hint("用 dt-cli manage inspect --id <原计划号> 核对当前状态与 issues，再准备新预览。"));
+        }
+        return None;
+    }
+    let PlanSnapshot::Manifest(snapshot) = &plan.snapshot else {
+        unreachable!()
+    };
     if plan.state != "READY"
-        || plan.snapshot.operations.is_empty()
-        || plan.snapshot.operations.iter().any(|op| {
+        || snapshot.operations.is_empty()
+        || snapshot.operations.iter().any(|op| {
             !op.issues.is_empty()
                 || op.contract.environment != plan.environment
-                || op.contract.system_id != plan.snapshot.system.system_id
+                || op.contract.system_id != snapshot.system.system_id
         })
     {
         return Some(
@@ -259,7 +275,7 @@ fn application_blocker(plan: &Plan, digest: &str) -> Option<Failure> {
         );
     }
     // 只检查新登记的生效契约。来源快照和已发布版本保留原样。
-    for operation in &plan.snapshot.operations {
+    for operation in &snapshot.operations {
         if operation.change == "NEW" && !publication_schemas_allowed(&operation.contract) {
             return Some(Failure::new(
                 "MANAGEMENT_SCHEMA_INVALID",
@@ -573,19 +589,24 @@ mod tests {
             "PLAN_EXPIRED"
         );
         plan.state = "READY".into();
-        plan.snapshot.operations[0].contract.request_schema = Some(source_schema.into());
+        let PlanSnapshot::Manifest(s) = &mut plan.snapshot else {
+            panic!()
+        };
+        s.operations[0].contract.request_schema = Some(source_schema.into());
         assert_eq!(
             application_blocker(&plan, &digest).unwrap().code,
             "MANAGEMENT_SCHEMA_INVALID"
         );
-        plan.snapshot.operations[0].change = "UNCHANGED".into();
+        let PlanSnapshot::Manifest(s) = &mut plan.snapshot else {
+            panic!()
+        };
+        s.operations[0].change = "UNCHANGED".into();
         assert!(application_blocker(&plan, &digest).is_none());
+        let PlanSnapshot::Manifest(s) = &plan.snapshot else {
+            panic!()
+        };
         assert_eq!(
-            plan.snapshot.operations[0]
-                .source
-                .extracted
-                .request_schema
-                .as_deref(),
+            s.operations[0].source.extracted.request_schema.as_deref(),
             Some(source_schema)
         );
     }

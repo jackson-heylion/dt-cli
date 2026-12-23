@@ -151,3 +151,6 @@ mod jobs;
 
 #[path = "platform_outcomes/maintenance.rs"]
 mod maintenance;
+
+#[path = "platform_outcomes/reference.rs"]
+mod reference;

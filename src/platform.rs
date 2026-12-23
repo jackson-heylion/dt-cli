@@ -22,6 +22,7 @@ mod pacing;
 mod profiles;
 mod records;
 mod recovery;
+mod reference;
 mod session;
 mod stream;
 mod timing;
@@ -87,6 +88,7 @@ async fn execute_inner(
     let stored = read_profile(rt, &name)?;
     match request.action {
         Action::Check => serialize(session::me(rt, &stored).await?),
+        Action::Reference(input) => reference::download(rt, &stored, &input).await,
         Action::Search(input) => discovery::search(rt, &stored, &input).await,
         Action::Resolve(input) => {
             discovery::execute(rt, &stored, "resolve", &input, &Default::default()).await

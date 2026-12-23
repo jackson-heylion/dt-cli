@@ -280,6 +280,12 @@ pub(crate) struct Snapshot {
     pub carry_internal: bool,
 }
 #[derive(Deserialize, Serialize)]
+#[serde(untagged)]
+pub(crate) enum PlanSnapshot {
+    Registry(super::lifecycle::Snapshot),
+    Manifest(Box<Snapshot>),
+}
+#[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Plan {
     /// 管理协议版本。
@@ -297,7 +303,7 @@ pub(crate) struct Plan {
     /// READY、NOT_READY 或 EXPIRED。
     pub state: String,
     /// 可审核完整目标与前提。
-    pub snapshot: Snapshot,
+    pub snapshot: PlanSnapshot,
 }
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]

@@ -90,7 +90,7 @@ pub(super) fn check_draft(
     Ok(())
 }
 
-fn digest(value: &str) -> bool {
+pub(super) fn digest(value: &str) -> bool {
     value.len() == 64
         && value
             .bytes()
@@ -241,7 +241,7 @@ impl Access<'_> {
         } else {
             (
                 "SELECT_SYSTEM",
-                "用 dt-cli manage workspace --system <系统编码> 查看接口和设置；维护人不能发布、授权或删除接口。",
+                "用 dt-cli manage workspace --system <系统编码> 查看接口和设置；接口写入由服务端按当前系统、环境、操作和身份核权。",
             )
         };
         serialize(Workspace {

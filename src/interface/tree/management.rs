@@ -19,11 +19,48 @@ fn confirm() -> Arg {
         .help("默认只预览。本人核对本次变更后，原命令加上预览的 confirmationDigest 才保存")
 }
 
+fn lifecycle_commands() -> Vec<Command> {
+    [
+        ("publish", "预览从当前草稿发布新版本；不自动启用或授权"),
+        (
+            "enable",
+            "预览启用明确选择的内部或外部通道；不变更人员或客户端授权",
+        ),
+        ("disable", "预览停用明确选择的内部或外部通道"),
+        ("offline", "预览紧急下线：关闭两个通道并挂起接口"),
+        ("resume", "预览解除挂起；不等于开通通道或授权"),
+        (
+            "delete",
+            "预览软删除登记：两侧停用、保留历史；不能用 resume 撤销删除",
+        ),
+    ]
+    .into_iter()
+    .map(|(name, help)| {
+        let cmd = Command::new(name)
+            .about(help)
+            .arg(Arg::new("profile").long("profile"))
+            .arg(system().required(true))
+            .arg(draft_id().required(true));
+        if matches!(name, "enable" | "disable") {
+            cmd.arg(
+                Arg::new("channel")
+                    .long("channel")
+                    .required(true)
+                    .value_parser(["internal", "external"])
+                    .help("只改所选通道：internal 为员工端，external 为系统应用端"),
+            )
+        } else {
+            cmd
+        }
+    })
+    .collect()
+}
+
 pub(super) fn command() -> Command {
     let profile_arg = || Arg::new("profile").long("profile");
     Command::new("manage")
         .about(
-            "管理用途独立登录。先用 workspace 查看当前环境可维护的系统；维护人不具备发布或授权权力",
+            "管理用途独立登录。先用 workspace 查看当前环境可维护的系统；接口变更由服务端按所选系统、环境的负责人权限核对",
         )
         .disable_help_flag(true)
         .subcommand(
@@ -92,7 +129,8 @@ pub(super) fn command() -> Command {
         )
         .subcommand(
             Command::new("drafts")
-                .about("查看接口草稿；用 export 导出编辑，用 put 预览或确认保存")
+                .about("查看、新建或编辑草稿；发布、启停、下线、恢复、删除先预览，再用 manage apply 确认")
+                .subcommands(lifecycle_commands())
                 .args_conflicts_with_subcommands(true)
                 .subcommand_negates_reqs(true)
                 .arg(profile_arg())
@@ -152,7 +190,7 @@ pub(super) fn command() -> Command {
         )
         .subcommand(
             Command::new("plan")
-                .about("原管理接入计划，非委派维护人的草稿保存入口")
+                .about("按接入清单生成管理计划；单接口维护可直接用 drafts")
                 .arg(profile_arg())
                 .arg(Arg::new("manifest").long("manifest").required(true)),
         )
@@ -174,7 +212,7 @@ pub(super) fn command() -> Command {
         )
         .subcommand(
             Command::new("apply")
-                .about("原管理计划应用，须具备相应管理权限")
+                .about("确认预览后执行；沿用原计划编号与摘要，服务端重新核对权限")
                 .arg(profile_arg())
                 .arg(
                     Arg::new("id")

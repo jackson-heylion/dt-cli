@@ -37,6 +37,46 @@ fn target(m: &ArgMatches) -> Result<Target> {
         version,
     })
 }
+fn reference(m: &ArgMatches) -> Result<Reference> {
+    let error = || {
+        Failure::new(
+            "INVALID_ARGUMENT",
+            2,
+            "请用 --operation 接口标识@正整数版本 选择 1 至 100 个接口；多个接口重复此参数。",
+        )
+        .with_hint("用 dt-cli search 确认原环境下的 operationId 与 operationVersion。")
+    };
+    let values = m.get_many::<String>("operation").ok_or_else(error)?;
+    if !(1..=100).contains(&values.len()) {
+        return Err(error());
+    }
+    let mut operations = Vec::new();
+    for value in values {
+        let (id, version) = value.split_once('@').ok_or_else(error)?;
+        if !(1..=100).contains(&id.len())
+            || !id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
+            || !version.bytes().all(|b| b.is_ascii_digit())
+        {
+            return Err(error());
+        }
+        let version = version
+            .parse::<i64>()
+            .ok()
+            .filter(|&v| v > 0)
+            .ok_or_else(error)?;
+        let item = (id.to_owned(), version);
+        if !operations.contains(&item) {
+            operations.push(item);
+        }
+    }
+    let output = text(m, "out");
+    if output.trim().is_empty() || output.chars().any(char::is_control) {
+        return Err(invalid());
+    }
+    Ok(Reference { operations, output })
+}
 fn files(m: &ArgMatches) -> Files {
     Files {
         input: text(m, "input-file"),
@@ -119,6 +159,7 @@ pub(super) fn platform(m: &ArgMatches) -> Result<Platform> {
                 page_size: size,
             })
         }
+        "reference" => Action::Reference(reference(m)?),
         "resolve" => Action::Resolve(target(m)?),
         "describe" => Action::Describe(target(m)?),
         "template" => Action::Template(
@@ -163,6 +204,12 @@ pub(super) fn platform(m: &ArgMatches) -> Result<Platform> {
             let (name, m) = match (name, m.subcommand()) {
                 ("drafts", Some(("export", args))) => ("draft-export", args),
                 ("drafts", Some(("put", args))) => ("draft-put", args),
+                ("drafts", Some(("publish", args))) => ("draft-publish", args),
+                ("drafts", Some(("enable", args))) => ("draft-enable", args),
+                ("drafts", Some(("disable", args))) => ("draft-disable", args),
+                ("drafts", Some(("offline", args))) => ("draft-offline", args),
+                ("drafts", Some(("resume", args))) => ("draft-resume", args),
+                ("drafts", Some(("delete", args))) => ("draft-delete", args),
                 ("settings", Some(("show", args))) => ("settings-show", args),
                 ("settings", Some(("update", args))) => ("settings-update", args),
                 _ => (name, m),
@@ -177,6 +224,12 @@ pub(super) fn platform(m: &ArgMatches) -> Result<Platform> {
                 "settings-update" => "settings-update",
                 "draft-export" => "draft-export",
                 "draft-put" => "draft-put",
+                "draft-publish" => "draft-publish",
+                "draft-enable" => "draft-enable",
+                "draft-disable" => "draft-disable",
+                "draft-offline" => "draft-offline",
+                "draft-resume" => "draft-resume",
+                "draft-delete" => "draft-delete",
                 "systems" => "systems",
                 "drafts" => "drafts",
                 "versions" => "versions",
@@ -216,6 +269,7 @@ pub(super) fn platform(m: &ArgMatches) -> Result<Platform> {
                     .map_err(|_| Failure::new("INVALID_ARGUMENT", 2, "--timeout-ms 需要整数毫秒数。")
                         .with_hint("请输入 100 到 120000 的整数，不加单位。例如 3 秒写作 --timeout-ms 3000。"))?,
                 confirmation: owned(m, "confirm"),
+                channel: owned(m, "channel"),
             };
             return Ok(Platform {
                 profile: None,

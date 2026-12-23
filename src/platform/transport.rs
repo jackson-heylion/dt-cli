@@ -42,6 +42,8 @@ pub(super) struct HttpReply {
     pub status: u16,
     /// Content-Type 是否为 JSON；不以网页或重定向证明平台协议可用。
     pub json: bool,
+    /// Content-Type 为 text/markdown，不把代理登录页或 JSON 当成文档。
+    pub markdown: bool,
     /// 原请求是否为安全读取，仅供 HTTP 错误重发许可判断。
     safe_read: bool,
     /// 有界原始响应；使用方解析为具名模型后进入业务判断。
@@ -49,6 +51,14 @@ pub(super) struct HttpReply {
 }
 
 pub(super) async fn receive(request: reqwest::RequestBuilder) -> Result<HttpReply> {
+    receive_bounded(request, 2_097_152, crate::http::protocol).await
+}
+
+pub(super) async fn receive_bounded(
+    request: reqwest::RequestBuilder,
+    limit: usize,
+    too_large: fn() -> Failure,
+) -> Result<HttpReply> {
     let (client, built) = request.build_split();
     let built = built.map_err(|_| crate::http::protocol())?;
     let safe_read =
@@ -62,33 +72,38 @@ pub(super) async fn receive(request: reqwest::RequestBuilder) -> Result<HttpRepl
         }
     })?;
     let status = response.status();
-    let json = response
+    let mime = response
         .headers()
         .get(reqwest::header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.split(';').next())
-        .is_some_and(|value| value.trim().eq_ignore_ascii_case("application/json"));
+        .map(str::trim);
+    let json = mime.is_some_and(|v| v.eq_ignore_ascii_case("application/json"));
+    let markdown = mime.is_some_and(|v| v.eq_ignore_ascii_case("text/markdown"));
     let mut bytes = Vec::new();
     while let Some(chunk) = response
         .chunk()
         .await
         .map_err(|error| crate::http::diagnostics::failure(&error, network()))?
     {
-        if bytes.len() + chunk.len() > 2097152 {
-            return Err(crate::http::protocol());
+        if bytes.len().saturating_add(chunk.len()) > limit {
+            return Err(too_large());
         }
         bytes.extend_from_slice(&chunk);
     }
     Ok(HttpReply {
         status: status.as_u16(),
         json,
+        markdown,
         safe_read,
         body: bytes,
     })
 }
 
 async fn response(request: reqwest::RequestBuilder) -> Result<Vec<u8>> {
-    let reply = receive(request).await?;
+    response_body(receive(request).await?)
+}
+pub(super) fn response_body(reply: HttpReply) -> Result<Vec<u8>> {
     let safe_read = reply.safe_read;
     let status = reply.status;
     if !(200..300).contains(&status) {

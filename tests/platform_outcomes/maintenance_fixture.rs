@@ -30,6 +30,10 @@ pub(super) struct State {
     pub write_error: Option<(u16, &'static str)>,
     pub lost_response: bool,
     pub wrong_target: bool,
+    pub lifecycle_supported: bool,
+    pub lifecycle_blocked: bool,
+    pub last_plan: Value,
+    pub result: Value,
 }
 
 fn failure(status: u16, code: &str) -> (u16, Value) {
@@ -65,6 +69,10 @@ impl State {
             write_error: None,
             lost_response: false,
             wrong_target: false,
+            lifecycle_supported: true,
+            lifecycle_blocked: false,
+            last_plan: Value::Null,
+            result: Value::Null,
         }
     }
     fn respond(&mut self, line: &str, payload: Value) -> (u16, Value) {
@@ -79,6 +87,57 @@ impl State {
             }
         }
         let mut body = match line.split('?').next().unwrap() {
+            "GET /platform/management/capabilities" => {
+                json!({"protocolVersion":1,"actorId":"EMPLOYEE:1024","role":"INTERNAL_DEVELOPER","environment":"fixture","operations":if self.lifecycle_supported {vec!["registry-actions"]} else {vec![]},"maximumOperations":100,"planLifetimeSeconds":300})
+            }
+            "POST /platform/management/drafts/42:fixture/actions/preview" => {
+                if payload["systemEnvironmentId"] != "orders:fixture" {
+                    return failure(404, "DRAFT_NOT_FOUND");
+                }
+                if self.system["authority"] != "OWNER" {
+                    return failure(403, "AUTH_DENIED");
+                }
+                let action = payload["action"].as_str().unwrap();
+                let mut after = self.draft["access"].clone();
+                match action {
+                    "PUBLISH" => (),
+                    "ENABLE" | "DISABLE" => {
+                        after[if payload["channel"] == "INTERNAL" {
+                            "internalEnabled"
+                        } else {
+                            "externalEnabled"
+                        }] = json!(action == "ENABLE")
+                    }
+                    "OFFLINE" | "DELETE" => {
+                        after = json!({"internalEnabled":false,"externalEnabled":false,"suspended":true})
+                    }
+                    "RESUME" => after["suspended"] = json!(false),
+                    _ => return failure(422, "INVALID_ARGUMENT"),
+                }
+                self.last_plan = json!({"protocolVersion":1,"planId":"P".repeat(43),"digest":"f".repeat(64),"actorId":"EMPLOYEE:1024","environment":"fixture","state":if self.lifecycle_blocked{"NOT_READY"}else{"READY"},"expiresAt":9999999999_u64,
+                 "snapshot":{"systemEnvironmentId":payload["systemEnvironmentId"],"draftId":if self.wrong_target{"7:fixture"}else{"42:fixture"},"operationId":"order-read","action":action,"channel":payload["channel"],"expectedRevision":3,"expectedAccessRevision":2,"previousVersion":1,"expectedVersion":if action=="PUBLISH"{2}else{1},"before":self.draft["access"],"after":after,"systemDigest":"a".repeat(64),"issues":if self.lifecycle_blocked{vec![json!({"field":"status","message":"not ready"})]}else{vec![]}}});
+                self.last_plan.clone()
+            }
+            path if path == format!("GET /platform/management/plans/{}", "P".repeat(43)) => {
+                self.last_plan.clone()
+            }
+            path if path == format!("POST /platform/management/plans/{}/apply", "P".repeat(43)) => {
+                if self.system["authority"] != "OWNER" {
+                    return failure(403, "AUTH_DENIED");
+                }
+                if self.last_plan["state"] != "READY" {
+                    return failure(409, "PLAN_NOT_READY");
+                }
+                if self.last_plan["digest"] != payload["digest"] {
+                    return failure(409, "PLAN_DIGEST_MISMATCH");
+                }
+                self.writes.push(payload.clone());
+                self.result = json!({"protocolVersion":1,"planId":self.last_plan["planId"],"digest":payload["digest"],"requestId":payload["requestId"],"state":"APPLIED","published":[],"projection":"COMPLETE","businessVerification":"PENDING","nextAction":"NONE"});
+                self.result.clone()
+            }
+            path if path == format!("GET /platform/management/plans/{}/status", "P".repeat(43)) => {
+                self.result.clone()
+            }
             "GET /platform/management/systems" => {
                 json!({"items":[self.system],"page":1,"pageSize":20,"total":1})
             }
@@ -150,7 +209,8 @@ impl Fixture {
                     (
                         status,
                         value,
-                        state.lost_response && line.starts_with("PUT "),
+                        state.lost_response
+                            && (line.starts_with("PUT ") || line.ends_with("/apply")),
                     )
                 };
                 if !lost {

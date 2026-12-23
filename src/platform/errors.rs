@@ -59,6 +59,8 @@ fn code(value: Option<&str>) -> Option<String> {
                     | "GRANT_RECONFIRMATION_REQUIRED"
                     | "WRITE_RESULT_UNKNOWN"
                     | "BUSINESS_CREDENTIAL_REJECTED"
+                    | "REFERENCE_UNAVAILABLE"
+                    | "REFERENCE_TOO_LARGE"
                     | "DISCOVERY_UNAVAILABLE"
             )
         })

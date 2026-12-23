@@ -43,6 +43,13 @@ pub(crate) struct Search {
     /// 服务端单页条数。
     pub page_size: u32,
 }
+#[derive(Clone)]
+pub(crate) struct Reference {
+    /// 已明确的接口标识及发布版本；顺序与用户选择一致。
+    pub operations: Vec<(String, i64)>,
+    /// 同目录原子新建，不覆盖已有文件。
+    pub output: String,
+}
 #[derive(Clone, Default)]
 pub(crate) struct Template {
     /// 保存模板的明确路径，未指定时仅预览。
@@ -138,6 +145,8 @@ pub(crate) struct Management {
     pub timeout_millis: Option<u32>,
     /// 本人核对的单次变更摘要；省略只预览。
     pub confirmation: Option<String>,
+    /// 启停仅作用于所选内部或外部通道。
+    pub channel: Option<String>,
 }
 #[derive(Clone)]
 pub(crate) enum Action {
@@ -153,6 +162,7 @@ pub(crate) enum Action {
     Search(Search),
     Resolve(Target),
     Describe(Target),
+    Reference(Reference),
     Template(Target, Template),
     Diagnose(Diagnostic),
     Jobs(Record),

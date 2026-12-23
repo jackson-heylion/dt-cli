@@ -111,6 +111,13 @@ pub(super) struct Attention {
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct AuditContext {
+    /// 旧计划不携带单接口动作；仅保留结构化、已知字段。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<super::lifecycle::Action>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<super::lifecycle::Channel>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft_id: Option<String>,
     /// 已核验环境。
     pub environment: Option<String>,
     /// 目标系统环境。

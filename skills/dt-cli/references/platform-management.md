@@ -8,7 +8,7 @@
 
 使用 CLI 0.8.7 起提供的 `dt-cli manage workspace --profile <管理记录>` 查看当前环境可维护的系统。加 `--system <系统编码> --query <别名或路径>` 检索接口，按 `--page` 继续查找。使用旧版时先升级客户端。
 
-维护人可以在指定系统环境内维护草稿。保存前核对预览内容和修订号，由本人确认后使用本次预览的 `confirmationDigest`。维护权限不包含发布、授权和删除。结果未知时先回读，避免重复提交。
+维护人可以在指定系统环境内维护草稿。保存前核对预览内容和修订号，由本人确认后使用本次预览的 `confirmationDigest`。当前平台按系统和环境授予负责人权限（OWNER），旧版可能仍显示 MAINTAINER；不从角色名推断权限。自 CLI 0.8.11 起，若 manage capabilities 含 registry-actions，负责人可用 manage drafts publish、enable/disable（明确 --channel internal 或 external）、offline、resume 或 delete，均须带 --system 和 --id。先预览确认目标，再以原 planId 和 digest 调用 manage apply。发布不会自动授权，软删不能恢复。结果未知时先回读，避免重复提交。
 
 ## 从定义到计划
 

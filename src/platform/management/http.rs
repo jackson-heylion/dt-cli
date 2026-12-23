@@ -51,7 +51,7 @@ pub(super) async fn request<T: DeserializeOwned>(request: reqwest::RequestBuilde
         "AUTH_DENIED" | "PLATFORM_ROLE_REQUIRED" => (
             "AUTH_DENIED",
             4,
-            "当前身份没有这项管理权限。请核对登录环境和系统委派；维护人不能发布、授权或删除接口。",
+            "当前身份没有这项管理权限。请核对登录环境及当前系统的负责人授权。",
         ),
         "SYSTEM_NOT_FOUND" => (
             "SYSTEM_NOT_FOUND",
